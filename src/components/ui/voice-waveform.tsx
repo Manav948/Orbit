@@ -44,7 +44,7 @@ export function VoiceWaveform({
     <>
       <style>{`@keyframes orbit-voice-wave{0%,100%{transform:scaleY(.28)}50%{transform:scaleY(1.08)}} @media(prefers-reduced-motion:reduce){.orbit-voice-wave-bar{animation:none!important}}`}</style>
       <div
-        className={`flex items-start gap-[2px] ${className}`}
+        className={`flex items-center gap-[2px] ${className}`}
         style={{ height }}
         aria-hidden
       >

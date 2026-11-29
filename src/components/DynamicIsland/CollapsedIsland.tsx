@@ -72,27 +72,7 @@ export function CollapsedIsland({
   };
 
   return (
-    <div
-      className={`relative flex justify-center ${
-        showSideWaveform ? "h-[88px] w-[680px] items-start" : "w-[280px] items-center"
-      }`}
-    >
-      {showSideWaveform && (
-        <div
-          className={`pointer-events-none absolute inset-x-0 -top-[6px] z-0 flex justify-center ${
-            isSpeaking ? "text-primary/80" : "text-slate-900/80"
-          }`}
-          aria-hidden
-        >
-          <VoiceWaveform
-            state={isSpeaking ? "speaking" : "idle"}
-            bars={160}
-            height={80}
-            className="w-full justify-center gap-[2px]"
-          />
-        </div>
-      )}
-
+    <div className="relative flex w-[280px] justify-center items-center">
       <div
         data-tauri-drag-region
         onClick={hasVoiceAnswer ? onOpenVoiceAnswer : onExpand}
@@ -112,6 +92,22 @@ export function CollapsedIsland({
               </span>
             )}
           </div>
+
+          {showSideWaveform && (
+            <div
+              className={`pointer-events-none absolute left-1/2 top-1/2 flex h-7 w-[84px] -translate-x-1/2 -translate-y-1/2 items-center justify-center ${
+                isSpeaking ? "text-primary/80" : "text-slate-900/80"
+              }`}
+              aria-hidden
+            >
+              <VoiceWaveform
+                state={micPulse ? "listening" : isSpeaking ? "speaking" : "idle"}
+                bars={30}
+                height={18}
+                className="items-center justify-center gap-[1.5px]"
+              />
+            </div>
+          )}
 
           <div className="flex items-center space-x-1">
             <Tooltip>
