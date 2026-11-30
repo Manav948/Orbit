@@ -29,9 +29,11 @@ import {
   DollarSign,
   Square,
   Activity,
+  HardDrive,
 } from "lucide-react";
 import { OrbitLogo } from "../icons";
 import { AnswerContent } from "./AnswerContent";
+import { StorageAnalyzer } from "../StorageAnalyzer";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -53,6 +55,7 @@ import {
   type StockCandle,
 } from "../../services/dbService";
 import { isTauriEnvironment } from "../../services/tauriBridge";
+import { storageService, type StorageScanReport } from "../../services/storageService";
 import { voiceService } from "../../services/voiceService";
 import { ttsService } from "../../services/ttsService";
 import type { UserPreferences } from "../../types/desktop";
@@ -66,14 +69,19 @@ interface ExpandedIslandProps {
   accent: AccentThemeConfig;
 }
 
-type IslandViewMode = "home" | "intelligence" | "assistant" | "briefings" | "finance" | "news";
+type IslandViewMode = "home" | "intelligence" | "assistant" | "briefings" | "finance" | "news" | "storage";
 type NewsFilterCategory = "all" | "world" | "business" | "finance" | "technology" | "ai" | "science" | "cybersecurity";
 type ExplanationMode = "simple" | "detailed" | "decision";
 type BriefingType = "morning" | "latest" | "overnight" | "technology" | "finance" | "world";
 type BriefingDuration = "short" | "standard" | "detailed";
 type SortMode = "latest" | "importance";
 type DateFilter = "all" | "today" | "24h" | "7d";
-type HomeDetail = "briefing" | "system";
+type HomeDetail = "briefing" | "system" | "storage";
+type StorageScanNotice = {
+  id: number;
+  kind: "success" | "error";
+  message: string;
+};
 
 const PAGE_SIZE = 20;
 
@@ -169,6 +177,11 @@ export function ExpandedIsland({
   const [homeDetail, setHomeDetail] = useState<HomeDetail>("briefing");
   const [newsFilter, setNewsFilter] = useState<NewsFilterCategory>("all");
   const [explanationMode, setExplanationMode] = useState<ExplanationMode>("simple");
+  const [storageScanReport, setStorageScanReport] = useState<StorageScanReport | null>(null);
+  const [isStorageScanning, setIsStorageScanning] = useState(false);
+  const [storageScanError, setStorageScanError] = useState<string | null>(null);
+  const [storageScanNotice, setStorageScanNotice] = useState<StorageScanNotice | null>(null);
+  const storageScanInFlight = useRef(false);
 
   // ── Search & Ask Orbit ───────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
@@ -231,6 +244,45 @@ export function ExpandedIsland({
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [totalArticleCount, setTotalArticleCount] = useState(0);
+
+  const handleStorageScan = async () => {
+    if (storageScanInFlight.current) return;
+    storageScanInFlight.current = true;
+    setIsStorageScanning(true);
+    setStorageScanError(null);
+    setStorageScanNotice(null);
+    try {
+      const report = await storageService.scanCDrive();
+      setStorageScanReport(report);
+      setStorageScanNotice({
+        id: Date.now(),
+        kind: "success",
+        message: `Storage scan complete · ${report.scanned_files.toLocaleString()} files checked`,
+      });
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : typeof cause === "object" && cause !== null && "message" in cause
+          ? String(cause.message)
+          : String(cause);
+      setStorageScanError(message);
+      setStorageScanNotice({
+        id: Date.now(),
+        kind: "error",
+        message: `Storage scan failed: ${message}`,
+      });
+    } finally {
+      storageScanInFlight.current = false;
+      setIsStorageScanning(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!storageScanNotice) return;
+    const timeout = window.setTimeout(() => setStorageScanNotice(null), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [storageScanNotice]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Data Loaders
@@ -861,7 +913,7 @@ export function ExpandedIsland({
   return (
     <Card
       onClick={(e) => e.stopPropagation()}
-      className="orbit-panel w-[680px] h-[520px] p-0 gap-0 bg-background border-border hover:border-foreground/30 rounded-[10px] overflow-hidden transition-colors duration-150 text-foreground select-none flex flex-col"
+      className="orbit-panel relative w-[680px] h-[520px] p-0 gap-0 bg-background border-border hover:border-foreground/30 rounded-[10px] overflow-hidden transition-colors duration-150 text-foreground select-none flex flex-col"
     >
       {/* ── Top Header Bar ──────────────────────────────────────────────── */}
       <div
@@ -912,34 +964,36 @@ export function ExpandedIsland({
 
         {/* Header Right Actions */}
         <div className="flex items-center space-x-1" data-tauri-drag-region="false">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={isSyncing || isProcessingAi}
-                  onClick={
-                    activeView === "intelligence" || activeView === "home"
-                      ? handleProcessAiIntelligence
-                      : activeView === "finance"
-                      ? loadFinanceQuotes
-                      : handleManualSync
-                  }
-                  className={`rounded-lg transition-all ${
-                    isSyncing || isProcessingAi
-                      ? "text-amber-400"
-                      : `text-neutral-400 hover:${accent.textLight} hover:bg-white/[0.06]`
-                  }`}
-                />
-              }
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing || isProcessingAi || isLoadingQuotes ? "animate-spin" : ""}`} />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {activeView === "intelligence" || activeView === "home" ? "Re-process AI Intelligence" : activeView === "finance" ? "Refresh Quotes" : "Sync RSS Feeds"}
-            </TooltipContent>
-          </Tooltip>
+          {activeView !== "storage" && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={isSyncing || isProcessingAi}
+                    onClick={
+                      activeView === "intelligence" || activeView === "home"
+                        ? handleProcessAiIntelligence
+                        : activeView === "finance"
+                        ? loadFinanceQuotes
+                        : handleManualSync
+                    }
+                    className={`rounded-lg transition-all ${
+                      isSyncing || isProcessingAi
+                        ? "text-amber-400"
+                        : `text-neutral-400 hover:${accent.textLight} hover:bg-white/[0.06]`
+                    }`}
+                  />
+                }
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing || isProcessingAi || isLoadingQuotes ? "animate-spin" : ""}`} />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {activeView === "intelligence" || activeView === "home" ? "Re-process AI Intelligence" : activeView === "finance" ? "Refresh Quotes" : "Sync RSS Feeds"}
+              </TooltipContent>
+            </Tooltip>
+          )}
 
           <Tooltip>
             <TooltipTrigger
@@ -995,7 +1049,7 @@ export function ExpandedIsland({
       <CardContent className="px-5 py-3 flex-1 flex flex-col space-y-2 overflow-hidden min-h-0">
 
         {/* Top greeting header (in non-assistant modes) */}
-        {activeView !== "assistant" && (
+        {activeView !== "assistant" && activeView !== "storage" && (
           <div className="flex items-center justify-between shrink-0">
             <div className="space-y-0">
               <p className="text-[9px] text-neutral-500 uppercase tracking-widest">{getTodayLabel()}</p>
@@ -1024,7 +1078,7 @@ export function ExpandedIsland({
         )}
 
         {/* Global Search Bar (used in Stories, Briefings, News) */}
-        {activeView !== "assistant" && activeView !== "finance" && (
+        {activeView !== "assistant" && activeView !== "finance" && activeView !== "storage" && (
           <form
             onSubmit={handleQuestionSubmit}
             className="group relative flex items-center bg-background border border-input hover:border-foreground/30 focus-within:border-ring rounded-[6px] px-3 py-1.5 transition-colors duration-150 shrink-0"
@@ -1309,6 +1363,13 @@ export function ExpandedIsland({
                   icon: <Activity className="h-3.5 w-3.5" />,
                   action: () => setHomeDetail("system"),
                 },
+                {
+                  id: "storage",
+                  title: "Drive storage",
+                  detail: "Space use and large files",
+                  icon: <HardDrive className="h-3.5 w-3.5" />,
+                  action: () => setActiveView("storage"),
+                },
               ].map((tool) => {
                 const selected = homeDetail === tool.id || (tool.id === "briefing" && homeDetail === "briefing");
                 return (
@@ -1377,6 +1438,19 @@ export function ExpandedIsland({
                 <span className="rounded-[4px] border border-border bg-secondary px-1.5 py-1 text-[8px] text-secondary-foreground">STATUS</span>
               </section>
             )}
+
+          </div>
+        )}
+
+        {activeView === "storage" && (
+          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+            <StorageAnalyzer
+              onBackToHome={() => setActiveView("home")}
+              onAnalyze={() => void handleStorageScan()}
+              report={storageScanReport}
+              isScanning={isStorageScanning}
+              error={storageScanError}
+            />
           </div>
         )}
 
@@ -2314,6 +2388,67 @@ export function ExpandedIsland({
           </Button>
         </div>
       </div>
+
+      {storageScanNotice && (
+        <div
+          key={storageScanNotice.id}
+          role={storageScanNotice.kind === "error" ? "alert" : "status"}
+          aria-live={storageScanNotice.kind === "error" ? "assertive" : "polite"}
+          className={`absolute bottom-12 right-3 z-50 flex max-w-[390px] items-center gap-2 rounded-xl border px-3 py-2 shadow-lg backdrop-blur ${
+            storageScanNotice.kind === "error"
+              ? "border-rose-500/30 bg-rose-950/95 text-rose-200"
+              : "border-emerald-500/25 bg-neutral-950/95 text-neutral-100"
+          }`}
+        >
+          {storageScanNotice.kind === "error" ? (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+          )}
+          <span className="min-w-0 flex-1 truncate text-[10px]">{storageScanNotice.message}</span>
+          {storageScanNotice.kind === "success" && (
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                setActiveView("storage");
+                setStorageScanNotice(null);
+              }}
+              className="h-6 shrink-0 px-1.5 text-[9px] text-emerald-200 hover:bg-white/[0.08]"
+            >
+              View
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Dismiss storage scan notice"
+            onClick={() => setStorageScanNotice(null)}
+            className="shrink-0 text-neutral-400 hover:text-white"
+          >
+            <X className="h-3 w-3" />
+          </Button>
+        </div>
+      )}
+
+      {isStorageScanning && activeView !== "storage" && !storageScanNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute bottom-12 right-3 z-50 flex max-w-[340px] items-center gap-2 rounded-xl border border-sky-500/25 bg-neutral-950/95 px-3 py-2 text-neutral-100 shadow-lg backdrop-blur"
+        >
+          <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-sky-300" />
+          <span className="flex-1 text-[10px]">Storage scan running in the background</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => setActiveView("storage")}
+            className="h-6 shrink-0 px-1.5 text-[9px] text-sky-200 hover:bg-white/[0.08]"
+          >
+            View
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

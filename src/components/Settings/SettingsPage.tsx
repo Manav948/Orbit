@@ -644,7 +644,7 @@ export function SettingsPage({
     { id: "assistant", label: "Voice & Speech", icon: <Bot className="w-4 h-4 text-sky-400" /> },
     { id: "finance", label: "Finance & Stocks", icon: <TrendingUp className="w-4 h-4 text-emerald-400" /> },
     { id: "notifications", label: "Notifications", icon: <Bell className="w-4 h-4" /> },
-    { id: "about", label: "About & Storage", icon: <Info className="w-4 h-4" /> },
+    { id: "about", label: "About", icon: <Info className="w-4 h-4" /> },
   ];
 
   return (

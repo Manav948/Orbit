@@ -25,6 +25,7 @@ use commands::system::{
     register_shortcut, save_preferences, set_island_geometry, set_launch_at_startup, show_window,
     system_get_process_metrics, update_global_shortcut,
 };
+use commands::storage::{get_drive_usage, scan_c_drive};
 use db::connection::init_db;
 use std::str::FromStr;
 use tauri::{
@@ -285,6 +286,8 @@ pub fn run() {
             db_restore_database,
             // Process Telemetry
             system_get_process_metrics,
+            get_drive_usage,
+            scan_c_drive,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Orbit application");
