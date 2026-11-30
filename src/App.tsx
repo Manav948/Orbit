@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { AlertTriangle, CheckCircle2, RefreshCw, X } from "lucide-react";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui/button";
 import { CollapsedIsland } from "./components/DynamicIsland/CollapsedIsland";
 import { ExpandedIsland } from "./components/DynamicIsland/ExpandedIsland";
 import { SettingsPage } from "./components/Settings/SettingsPage";
@@ -8,9 +10,14 @@ import { useDesktopStatus } from "./hooks/useDesktopStatus";
 import { usePreferences } from "./hooks/usePreferences";
 import { tauriBridge, isTauriEnvironment } from "./services/tauriBridge";
 import { dbService, type AiAnswer } from "./services/dbService";
+import { storageService, type StorageScanReport } from "./services/storageService";
 import { ttsService } from "./services/ttsService";
 
 export type IslandMode = "collapsed" | "expanded" | "settings" | "voice-answer";
+type StorageScanNotice = {
+  kind: "success" | "error";
+  message: string;
+};
 
 export function App() {
   const { systemInfo, appStatus, windowGeometry } = useDesktopStatus();
@@ -39,11 +46,18 @@ export function App() {
   const [voiceAnswer, setVoiceAnswer] = useState<AiAnswer | null>(null);
   const [voiceAnswerLoading, setVoiceAnswerLoading] = useState(false);
   const [voiceAnswerError, setVoiceAnswerError] = useState<string | null>(null);
+  const [storageScanReport, setStorageScanReport] = useState<StorageScanReport | null>(null);
+  const [isStorageScanning, setIsStorageScanning] = useState(false);
+  const [storageScanError, setStorageScanError] = useState<string | null>(null);
+  const [storageScanNotice, setStorageScanNotice] = useState<StorageScanNotice | null>(null);
+  const [openStorageOnExpand, setOpenStorageOnExpand] = useState(false);
   const startupModeApplied = useRef(false);
   const voiceAnswerRequestId = useRef(0);
+  const storageScanInFlight = useRef(false);
 
   // Transition helper that coordinates UI state and native OS window sizing
   const transitionTo = useCallback(async (newMode: IslandMode) => {
+    if (newMode !== "expanded") setOpenStorageOnExpand(false);
     setMode(newMode);
     await tauriBridge.setIslandGeometry(newMode);
   }, []);
@@ -55,7 +69,14 @@ export function App() {
     void transitionTo(preferences.default_island_mode);
   }, [preferencesLoading, preferences.default_island_mode, transitionTo]);
 
-  const handleExpand = () => transitionTo("expanded");
+  const handleExpand = () => {
+    setOpenStorageOnExpand(false);
+    return transitionTo("expanded");
+  };
+  const handleOpenStorage = () => {
+    setOpenStorageOnExpand(true);
+    return transitionTo("expanded");
+  };
   const handleCollapse = () => transitionTo("collapsed");
   const handleOpenSettings = () => transitionTo("settings");
   const handleBackToIsland = () => transitionTo("collapsed");
@@ -91,6 +112,44 @@ export function App() {
     setVoiceAnswerLoading(false);
     void transitionTo("collapsed");
   }, [transitionTo]);
+
+  const handleStorageScan = useCallback(async () => {
+    if (storageScanInFlight.current) return;
+    storageScanInFlight.current = true;
+    setIsStorageScanning(true);
+    setStorageScanError(null);
+    setStorageScanNotice(null);
+    try {
+      const report = await storageService.scanCDrive();
+      setStorageScanReport(report);
+      setStorageScanNotice({
+        kind: "success",
+        message: `Storage scan complete · ${report.scanned_files.toLocaleString()} files checked`,
+      });
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : typeof cause === "object" && cause !== null && "message" in cause
+          ? String(cause.message)
+          : String(cause);
+      setStorageScanError(message);
+      setStorageScanNotice({ kind: "error", message: `Storage scan failed: ${message}` });
+    } finally {
+      storageScanInFlight.current = false;
+      setIsStorageScanning(false);
+    }
+  }, []);
+
+  const dismissStorageScanNotice = useCallback(() => {
+    setStorageScanNotice(null);
+  }, []);
+
+  useEffect(() => {
+    if (!storageScanNotice) return;
+    const timeout = window.setTimeout(() => setStorageScanNotice(null), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [storageScanNotice]);
 
   const handleCloseWindow = async () => {
     if (!isTauriEnvironment()) {
@@ -155,7 +214,7 @@ export function App() {
             handleCollapse();
           }
         }}
-        className="w-screen h-screen flex flex-col items-center justify-start p-1.5 box-border bg-transparent select-none overflow-hidden"
+        className="relative w-screen h-screen flex flex-col items-center justify-start p-1.5 box-border bg-transparent select-none overflow-hidden"
       >
         {/* Web browser mode banner */}
         {webNotice && (
@@ -184,6 +243,9 @@ export function App() {
               onOpenVoiceAnswer={() => void transitionTo("voice-answer")}
               onMinimizeVoiceAnswer={() => void transitionTo("collapsed")}
               onDismissVoiceAnswer={handleDismissVoiceAnswer}
+              isStorageScanning={isStorageScanning}
+              storageScanNotice={storageScanNotice}
+              onOpenStorage={handleOpenStorage}
             />
           </div>
         )}
@@ -197,6 +259,13 @@ export function App() {
               onCloseWindow={handleCloseWindow}
               preferences={preferences}
               accent={accent}
+              startOnStorage={openStorageOnExpand}
+              storageScanReport={storageScanReport}
+              isStorageScanning={isStorageScanning}
+              storageScanError={storageScanError}
+              storageScanNotice={storageScanNotice}
+              onStorageScan={() => void handleStorageScan()}
+              onDismissStorageNotice={dismissStorageScanNotice}
             />
           </div>
         )}
@@ -225,6 +294,70 @@ export function App() {
               onRestoreDefaultShortcut={restoreDefaultShortcut}
               onResetAllPreferences={resetAllPreferences}
             />
+          </div>
+        )}
+
+        {mode === "settings" && (storageScanNotice || isStorageScanning) && (
+          <div
+            onClick={(event) => event.stopPropagation()}
+            role={storageScanNotice?.kind === "error" ? "alert" : "status"}
+            aria-live={storageScanNotice?.kind === "error" ? "assertive" : "polite"}
+            className={`absolute bottom-3 right-3 z-[100] flex max-w-[390px] items-center gap-2 rounded-xl border px-3 py-2 shadow-lg backdrop-blur ${
+              storageScanNotice?.kind === "error"
+                ? "border-rose-500/30 bg-rose-950/95 text-rose-200"
+                : "border-emerald-500/25 bg-neutral-950/95 text-neutral-100"
+            }`}
+          >
+            {storageScanNotice ? (
+              <>
+                {storageScanNotice.kind === "error" ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                )}
+                <span className="min-w-0 flex-1 truncate text-[10px]">
+                  {storageScanNotice.message}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    dismissStorageScanNotice();
+                    void handleOpenStorage();
+                  }}
+                  className="h-6 shrink-0 px-1.5 text-[9px] text-emerald-200 hover:bg-white/[0.08]"
+                >
+                  View
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Dismiss storage scan notice"
+                  onClick={dismissStorageScanNotice}
+                  className="shrink-0 text-neutral-400 hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </Button>
+              </>
+            ) : isStorageScanning ? (
+              <>
+                <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-sky-300" />
+                <span className="min-w-0 flex-1 text-[10px] text-neutral-100">
+                  Storage scan running in the background
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => void handleOpenStorage()}
+                  className="h-6 shrink-0 px-1.5 text-[9px] text-sky-200 hover:bg-white/[0.08]"
+                >
+                  View
+                </Button>
+              </>
+            ) : null}
           </div>
         )}
       </div>

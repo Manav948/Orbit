@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Mic, ChevronDown, Loader2, X, BookOpen, Minus } from "lucide-react";
+import { Mic, ChevronDown, Loader2, X, BookOpen, Minus, CheckCircle2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { OrbitLogo } from "../icons";
@@ -20,6 +20,9 @@ interface CollapsedIslandProps {
   onOpenVoiceAnswer: () => void;
   onMinimizeVoiceAnswer: () => void;
   onDismissVoiceAnswer: () => void;
+  isStorageScanning: boolean;
+  storageScanNotice: { kind: "success" | "error"; message: string } | null;
+  onOpenStorage: () => void;
 }
 
 export function CollapsedIsland({
@@ -33,6 +36,9 @@ export function CollapsedIsland({
   onOpenVoiceAnswer,
   onMinimizeVoiceAnswer,
   onDismissVoiceAnswer,
+  isStorageScanning,
+  storageScanNotice,
+  onOpenStorage,
 }: CollapsedIslandProps) {
   const [micPulse, setMicPulse] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
@@ -40,6 +46,7 @@ export function CollapsedIsland({
   const hasVoiceAnswer = voiceQuestion !== null;
   const isSpeaking = speechState.isSpeaking;
   const showSideWaveform = !hasVoiceAnswer || voiceAnswerMinimized;
+  const showStorageStatus = isStorageScanning || storageScanNotice !== null;
 
   useEffect(() => ttsService.onStateChange(setSpeechState), []);
 
@@ -93,7 +100,7 @@ export function CollapsedIsland({
             )}
           </div>
 
-          {showSideWaveform && (
+          {showSideWaveform && !showStorageStatus && (
             <div
               className={`pointer-events-none absolute left-1/2 top-1/2 flex h-7 w-[84px] -translate-x-1/2 -translate-y-1/2 items-center justify-center ${
                 isSpeaking ? "text-primary/80" : "text-slate-900/80"
@@ -107,6 +114,33 @@ export function CollapsedIsland({
                 className="items-center justify-center gap-[1.5px]"
               />
             </div>
+          )}
+
+          {showSideWaveform && showStorageStatus && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenStorage();
+              }}
+              title={isStorageScanning ? "Storage scan running — open results" : "Open storage scan results"}
+              className="absolute left-1/2 top-1/2 z-20 flex h-7 w-[142px] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-1.5 rounded-full bg-muted/80 px-2 text-[9px] text-foreground shadow-sm"
+            >
+              {isStorageScanning ? (
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-sky-300" />
+              ) : storageScanNotice?.kind === "success" ? (
+                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-300" />
+              ) : (
+                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-300" />
+              )}
+              <span className="truncate">
+                {isStorageScanning
+                  ? "Scanning C:..."
+                  : storageScanNotice?.kind === "success"
+                  ? storageScanNotice.message.replace(/^Storage scan complete · /, "")
+                  : "Scan issue · View"}
+              </span>
+            </button>
           )}
 
           <div className="flex items-center space-x-1">

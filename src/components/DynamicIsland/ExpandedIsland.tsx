@@ -55,7 +55,7 @@ import {
   type StockCandle,
 } from "../../services/dbService";
 import { isTauriEnvironment } from "../../services/tauriBridge";
-import { storageService, type StorageScanReport } from "../../services/storageService";
+import type { StorageScanReport } from "../../services/storageService";
 import { voiceService } from "../../services/voiceService";
 import { ttsService } from "../../services/ttsService";
 import type { UserPreferences } from "../../types/desktop";
@@ -67,6 +67,13 @@ interface ExpandedIslandProps {
   onCloseWindow: () => void;
   preferences: UserPreferences;
   accent: AccentThemeConfig;
+  startOnStorage: boolean;
+  storageScanReport: StorageScanReport | null;
+  isStorageScanning: boolean;
+  storageScanError: string | null;
+  storageScanNotice: { kind: "success" | "error"; message: string } | null;
+  onStorageScan: () => void;
+  onDismissStorageNotice: () => void;
 }
 
 type IslandViewMode = "home" | "intelligence" | "assistant" | "briefings" | "finance" | "news" | "storage";
@@ -76,12 +83,7 @@ type BriefingType = "morning" | "latest" | "overnight" | "technology" | "finance
 type BriefingDuration = "short" | "standard" | "detailed";
 type SortMode = "latest" | "importance";
 type DateFilter = "all" | "today" | "24h" | "7d";
-type HomeDetail = "briefing" | "system" | "storage";
-type StorageScanNotice = {
-  id: number;
-  kind: "success" | "error";
-  message: string;
-};
+type HomeDetail = "briefing" | "system";
 
 const PAGE_SIZE = 20;
 
@@ -171,17 +173,19 @@ export function ExpandedIsland({
   onCloseWindow,
   preferences,
   accent,
+  startOnStorage,
+  storageScanReport,
+  isStorageScanning,
+  storageScanError,
+  storageScanNotice,
+  onStorageScan,
+  onDismissStorageNotice,
 }: ExpandedIslandProps) {
   // ── Navigation & View ──────────────────────────────────────────────────────
-  const [activeView, setActiveView] = useState<IslandViewMode>("home");
+  const [activeView, setActiveView] = useState<IslandViewMode>(startOnStorage ? "storage" : "home");
   const [homeDetail, setHomeDetail] = useState<HomeDetail>("briefing");
   const [newsFilter, setNewsFilter] = useState<NewsFilterCategory>("all");
   const [explanationMode, setExplanationMode] = useState<ExplanationMode>("simple");
-  const [storageScanReport, setStorageScanReport] = useState<StorageScanReport | null>(null);
-  const [isStorageScanning, setIsStorageScanning] = useState(false);
-  const [storageScanError, setStorageScanError] = useState<string | null>(null);
-  const [storageScanNotice, setStorageScanNotice] = useState<StorageScanNotice | null>(null);
-  const storageScanInFlight = useRef(false);
 
   // ── Search & Ask Orbit ───────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
@@ -244,45 +248,6 @@ export function ExpandedIsland({
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [totalArticleCount, setTotalArticleCount] = useState(0);
-
-  const handleStorageScan = async () => {
-    if (storageScanInFlight.current) return;
-    storageScanInFlight.current = true;
-    setIsStorageScanning(true);
-    setStorageScanError(null);
-    setStorageScanNotice(null);
-    try {
-      const report = await storageService.scanCDrive();
-      setStorageScanReport(report);
-      setStorageScanNotice({
-        id: Date.now(),
-        kind: "success",
-        message: `Storage scan complete · ${report.scanned_files.toLocaleString()} files checked`,
-      });
-    } catch (cause) {
-      const message =
-        cause instanceof Error
-          ? cause.message
-          : typeof cause === "object" && cause !== null && "message" in cause
-          ? String(cause.message)
-          : String(cause);
-      setStorageScanError(message);
-      setStorageScanNotice({
-        id: Date.now(),
-        kind: "error",
-        message: `Storage scan failed: ${message}`,
-      });
-    } finally {
-      storageScanInFlight.current = false;
-      setIsStorageScanning(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!storageScanNotice) return;
-    const timeout = window.setTimeout(() => setStorageScanNotice(null), 5000);
-    return () => window.clearTimeout(timeout);
-  }, [storageScanNotice]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Data Loaders
@@ -1446,7 +1411,7 @@ export function ExpandedIsland({
           <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
             <StorageAnalyzer
               onBackToHome={() => setActiveView("home")}
-              onAnalyze={() => void handleStorageScan()}
+              onAnalyze={onStorageScan}
               report={storageScanReport}
               isScanning={isStorageScanning}
               error={storageScanError}
@@ -2391,7 +2356,6 @@ export function ExpandedIsland({
 
       {storageScanNotice && (
         <div
-          key={storageScanNotice.id}
           role={storageScanNotice.kind === "error" ? "alert" : "status"}
           aria-live={storageScanNotice.kind === "error" ? "assertive" : "polite"}
           className={`absolute bottom-12 right-3 z-50 flex max-w-[390px] items-center gap-2 rounded-xl border px-3 py-2 shadow-lg backdrop-blur ${
@@ -2412,7 +2376,7 @@ export function ExpandedIsland({
               size="xs"
               onClick={() => {
                 setActiveView("storage");
-                setStorageScanNotice(null);
+                onDismissStorageNotice();
               }}
               className="h-6 shrink-0 px-1.5 text-[9px] text-emerald-200 hover:bg-white/[0.08]"
             >
@@ -2423,7 +2387,7 @@ export function ExpandedIsland({
             variant="ghost"
             size="icon-xs"
             aria-label="Dismiss storage scan notice"
-            onClick={() => setStorageScanNotice(null)}
+            onClick={onDismissStorageNotice}
             className="shrink-0 text-neutral-400 hover:text-white"
           >
             <X className="h-3 w-3" />
