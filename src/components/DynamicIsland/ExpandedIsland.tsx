@@ -88,6 +88,8 @@ type DateFilter = "all" | "today" | "24h" | "7d";
 type HomeDetail = "briefing" | "system";
 
 const PAGE_SIZE = 20;
+const INDIAN_INDEX_REFRESH_INTERVAL_MS = 30_000;
+const INDIA_TIME_ZONE = "Asia/Kolkata";
 
 function renderBriefing(summary: string) {
   const lines = summary
@@ -138,6 +140,34 @@ function formatIndexValue(value: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value);
+}
+
+function isWithinIndianMarketSession(date = new Date()): boolean {
+  const parts = new Map(
+    new Intl.DateTimeFormat("en-IN", {
+      timeZone: INDIA_TIME_ZONE,
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(date)
+      .map(({ type, value }) => [type, value]),
+  );
+  const weekday = parts.get("weekday");
+  const minutes = Number(parts.get("hour")) * 60 + Number(parts.get("minute"));
+
+  return weekday !== "Sat" && weekday !== "Sun" && minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30;
+}
+
+function formatIndianMarketTime(timestamp: number): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: INDIA_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h12",
+  }).format(timestamp ? new Date(timestamp) : new Date());
 }
 
 function isWithinDateFilter(dateStr: string | null, filter: DateFilter): boolean {
@@ -237,6 +267,10 @@ export function ExpandedIsland({
   const [financeError, setFinanceError] = useState<string | null>(null);
   const [indianMarketError, setIndianMarketError] = useState<string | null>(null);
   const [exchangeRateError, setExchangeRateError] = useState<string | null>(null);
+  const [isIndianMarketOpen, setIsIndianMarketOpen] = useState(isWithinIndianMarketSession);
+  const [isUpdatingIndianIndices, setIsUpdatingIndianIndices] = useState(false);
+  const [indianIndicesCheckedAt, setIndianIndicesCheckedAt] = useState<number | null>(null);
+  const indianIndexRequestInFlight = useRef(false);
   const [quickAddSymbol, setQuickAddSymbol] = useState("");
 
   // ── Raw Articles ──────────────────────────────────────────────────────────
@@ -362,17 +396,65 @@ export function ExpandedIsland({
     }
   }, [activeConversationId]);
 
+  const refreshIndianIndices = useCallback(async () => {
+    if (indianIndexRequestInFlight.current) return;
+
+    indianIndexRequestInFlight.current = true;
+    setIsUpdatingIndianIndices(true);
+    try {
+      const results = await Promise.allSettled([
+        dbService.getFinanceQuote("^BSESN"),
+        dbService.getFinanceQuote("^NSEI"),
+      ]);
+      const indexResults = [
+        { symbol: "^BSESN", name: "Sensex", result: results[0] },
+        { symbol: "^NSEI", name: "Nifty 50", result: results[1] },
+      ];
+      const isUsableIndex = (result: PromiseSettledResult<StockQuote>) =>
+        result.status === "fulfilled" &&
+        result.value.currency === "INR" &&
+        result.value.provider !== "Sample Market Data" &&
+        Number.isFinite(result.value.price) &&
+        result.value.price > 0;
+      const availableIndices = indexResults.flatMap(({ result }) =>
+        isUsableIndex(result) && result.status === "fulfilled" ? [result.value] : [],
+      );
+      const unavailableIndices = indexResults
+        .filter(({ result }) => !isUsableIndex(result))
+        .map(({ name }) => name);
+
+      if (availableIndices.length > 0) {
+        setIndianIndices((current) => {
+          const bySymbol = new Map(current.map((quote) => [quote.symbol, quote]));
+          for (const quote of availableIndices) bySymbol.set(quote.symbol, quote);
+          return ["^BSESN", "^NSEI"].flatMap((symbol) => {
+            const quote = bySymbol.get(symbol);
+            return quote ? [quote] : [];
+          });
+        });
+        setIndianIndicesCheckedAt(Date.now());
+      }
+
+      setIndianMarketError(
+        unavailableIndices.length > 0
+          ? `Could not refresh ${unavailableIndices.join(" and ")}. Previous values are kept when available.`
+          : null,
+      );
+    } finally {
+      indianIndexRequestInFlight.current = false;
+      setIsUpdatingIndianIndices(false);
+    }
+  }, []);
+
   const loadFinanceQuotes = useCallback(async () => {
     setIsLoadingQuotes(true);
     setFinanceError(null);
-    setIndianMarketError(null);
     setExchangeRateError(null);
 
-    const [watchlistResult, exchangeRateResult, sensexResult, niftyResult] = await Promise.allSettled([
+    const indicesRequest = refreshIndianIndices();
+    const [watchlistResult, exchangeRateResult] = await Promise.allSettled([
       dbService.getWatchlistQuotes(),
       dbService.getFinanceQuote("USDINR=X"),
-      dbService.getFinanceQuote("^BSESN"),
-      dbService.getFinanceQuote("^NSEI"),
     ]);
 
     if (watchlistResult.status === "fulfilled") {
@@ -384,38 +466,17 @@ export function ExpandedIsland({
     if (
       exchangeRateResult.status === "fulfilled" &&
       exchangeRateResult.value.currency === "INR" &&
-      !exchangeRateResult.value.is_delayed &&
       exchangeRateResult.value.provider !== "Sample Market Data"
     ) {
       setUsdInrQuote(exchangeRateResult.value);
     } else {
       setUsdInrQuote(null);
-      setExchangeRateError("Live USD/INR rate unavailable. USD assets remain in their source currency.");
+      setExchangeRateError("USD/INR rate unavailable. USD assets remain in their source currency.");
     }
 
-    const isLiveIndex = (result: PromiseSettledResult<StockQuote>) =>
-      result.status === "fulfilled" &&
-      result.value.currency === "INR" &&
-      !result.value.is_delayed &&
-      result.value.provider !== "Sample Market Data";
-    const availableIndices = [sensexResult, niftyResult].flatMap((result) =>
-      isLiveIndex(result) && result.status === "fulfilled" ? [result.value] : [],
-    );
-    setIndianIndices(availableIndices);
-    if (availableIndices.length < 2) {
-      const unavailable = [
-        !isLiveIndex(sensexResult) ? "Sensex" : null,
-        !isLiveIndex(niftyResult) ? "Nifty 50" : null,
-      ].filter((name): name is string => name !== null);
-      setIndianMarketError(
-        unavailable.length === 2
-          ? "Indian index data is currently unavailable."
-          : `${unavailable.join(" and ")} data is currently unavailable.`,
-      );
-    }
-
+    await indicesRequest;
     setIsLoadingQuotes(false);
-  }, []);
+  }, [refreshIndianIndices]);
 
   // ── On mount: load publishers
   useEffect(() => {
@@ -437,6 +498,23 @@ export function ExpandedIsland({
       loadFinanceQuotes();
     }
   }, [activeView, loadStories, loadArticles, loadBriefings, loadConversations, loadFinanceQuotes]);
+
+  useEffect(() => {
+    if (activeView !== "finance") return;
+
+    setIsIndianMarketOpen(isWithinIndianMarketSession());
+    const refreshDuringMarketSession = () => {
+      const marketOpen = isWithinIndianMarketSession();
+      setIsIndianMarketOpen(marketOpen);
+      if (marketOpen) void refreshIndianIndices();
+    };
+    const intervalId = window.setInterval(
+      refreshDuringMarketSession,
+      INDIAN_INDEX_REFRESH_INTERVAL_MS,
+    );
+
+    return () => window.clearInterval(intervalId);
+  }, [activeView, refreshIndianIndices]);
 
   useEffect(() => {
     if (newsRefreshVersion === 0) return;
@@ -1999,8 +2077,24 @@ export function ExpandedIsland({
                     <Activity className="w-3 h-3 text-emerald-400" />
                     Indian indices
                   </h3>
-                  <span className="text-[9px] text-neutral-500">BSE · NSE · points</span>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[9px] font-medium text-neutral-300">
+                      {isUpdatingIndianIndices
+                        ? "Checking quotes…"
+                        : isIndianMarketOpen
+                          ? "Scheduled session · 30 sec"
+                          : "Outside scheduled hours"}
+                    </p>
+                    <p className="text-[8px] text-neutral-500">
+                      {indianIndicesCheckedAt
+                        ? `Checked ${formatIndianMarketTime(indianIndicesCheckedAt)} IST`
+                        : "Free-source timing may vary"}
+                    </p>
+                  </div>
                 </div>
+                <p className="text-[9px] leading-relaxed text-neutral-500">
+                  Weekdays, 9:15 AM–3:30 PM IST (holidays not checked) · Free quotes may be delayed, not exchange ticks.
+                </p>
 
                 {indianMarketError && (
                   <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-[9px] text-rose-300">
@@ -2020,7 +2114,7 @@ export function ExpandedIsland({
                       const isPositive = index.change >= 0;
                       const isSensex = index.symbol === "^BSESN";
                       return (
-                        <article key={index.symbol} className="p-2.5 rounded-xl bg-white/[0.025] border border-white/[0.07] min-w-0">
+                        <article key={index.symbol} className="p-2.5 rounded-xl bg-white/[0.025] border border-white/[0.07] min-w-0 transition-colors duration-300">
                           <div className="flex items-center justify-between gap-1">
                             <span className="text-[9px] font-semibold tracking-wide text-neutral-300">
                               {isSensex ? "SENSEX" : "NIFTY 50"}
@@ -2029,12 +2123,12 @@ export function ExpandedIsland({
                           </div>
                           <div className="flex items-center justify-between gap-1 mt-1">
                             <div className="min-w-0">
-                              <div className="font-mono text-sm font-semibold text-white">
+                              <div className="font-mono text-sm font-semibold tabular-nums text-white">
                                 {formatIndexValue(index.price)}
                               </div>
                               <div className={`flex items-center gap-0.5 text-[9px] font-mono ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                                 {isPositive ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
-                                <span>
+                                <span className="tabular-nums">
                                   {isPositive ? "+" : "−"}{formatIndexValue(Math.abs(index.change))}
                                   <span className="text-neutral-400"> ({isPositive ? "+" : ""}{index.change_percent.toFixed(2)}%)</span>
                                 </span>
@@ -2123,7 +2217,7 @@ export function ExpandedIsland({
                               <span className="text-[9px] text-neutral-400 truncate">{quote.name}</span>
                               {quote.is_delayed && (
                                 <Badge variant="outline" className="text-[7px] px-1 py-0 bg-white/[0.04] text-neutral-400 border-white/[0.08]">
-                                  Delayed
+                                  May be delayed
                                 </Badge>
                               )}
                             </div>
@@ -2165,7 +2259,7 @@ export function ExpandedIsland({
             </div>
 
             <div className="text-[9px] text-neutral-500 text-center shrink-0 pt-0.5">
-              Live exchange data where available · Delayed quotes are marked · Not investment advice
+              Indian indices auto-check every 30 seconds in scheduled hours · Quote timing may vary · Not investment advice
             </div>
           </div>
         )}

@@ -252,7 +252,7 @@ fn build_candles(timestamps: &[i64], quote: &YahooChartQuoteIndicator) -> Vec<Ca
         .collect()
 }
 
-/// Fetches a live quote and up to five days of daily OHLC candles.
+/// Fetches the latest available quote and up to five days of daily OHLC candles.
 async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQuote> {
     let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=5d");
     let resp = client
@@ -332,15 +332,15 @@ async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQ
         low: (low * 100.0).round() / 100.0,
         open: market_open,
         previous_close: (prev_close * 100.0).round() / 100.0,
-        timestamp: "Real-time Exchange Data".to_string(),
-        is_delayed: false,
-        provider: "Live Exchange Feed".to_string(),
+        timestamp: "Provider timing not verified".to_string(),
+        is_delayed: true,
+        provider: "Yahoo Finance (timing unverified)".to_string(),
         sparkline,
         candles,
     })
 }
 
-/// Fetch a single quote with Finnhub (if key present), falling back to Yahoo Finance live data, then offline sample.
+/// Fetch a single quote with Finnhub (if key present), falling back to Yahoo Finance, then offline sample.
 pub async fn get_single_quote_with_client(
     client: &reqwest::Client,
     api_key: Option<&str>,
@@ -401,7 +401,7 @@ pub async fn get_single_quote_with_client(
         }
     }
 
-    // 2. Fetch REAL live market quote from Yahoo Finance without requiring any user API key
+    // 2. Try Yahoo Finance without requiring a user API key. Its timing is not guaranteed.
     if let Some(q) = fetch_yahoo_quote(client, &sym).await {
         return q;
     }
