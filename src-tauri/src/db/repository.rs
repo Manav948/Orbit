@@ -541,6 +541,11 @@ pub fn prune_old_articles(conn: &Connection, days: u32) -> Result<u64, String> {
         )
         .map_err(|e| format!("Failed to prune articles: {e}"))?;
 
+    if deleted > 0 {
+        conn.execute_batch("VACUUM;")
+            .map_err(|e| format!("Failed to reclaim space after pruning articles: {e}"))?;
+    }
+
     Ok(deleted as u64)
 }
 
@@ -1414,7 +1419,7 @@ pub fn clear_temporary_cache(conn: &Connection, db_path: &std::path::Path) -> Re
     let size_before = std::fs::metadata(db_path).map(|m| m.len()).unwrap_or(0);
 
     let deleted_articles = conn.execute(
-        "DELETE FROM articles WHERE fetched_at < datetime('now', '-14 days')",
+        "DELETE FROM articles WHERE fetched_at < datetime('now', '-1 day')",
         [],
     ).map_err(|e| format!("Failed to prune old articles: {e}"))?;
 

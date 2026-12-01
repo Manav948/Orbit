@@ -51,9 +51,12 @@ export function App() {
   const [storageScanError, setStorageScanError] = useState<string | null>(null);
   const [storageScanNotice, setStorageScanNotice] = useState<StorageScanNotice | null>(null);
   const [openStorageOnExpand, setOpenStorageOnExpand] = useState(false);
+  const [newsRefreshVersion, setNewsRefreshVersion] = useState(0);
+  const [automaticNewsSyncError, setAutomaticNewsSyncError] = useState<string | null>(null);
   const startupModeApplied = useRef(false);
   const voiceAnswerRequestId = useRef(0);
   const storageScanInFlight = useRef(false);
+  const automaticNewsSyncInFlight = useRef(false);
 
   // Transition helper that coordinates UI state and native OS window sizing
   const transitionTo = useCallback(async (newMode: IslandMode) => {
@@ -80,6 +83,42 @@ export function App() {
   const handleCollapse = () => transitionTo("collapsed");
   const handleOpenSettings = () => transitionTo("settings");
   const handleBackToIsland = () => transitionTo("collapsed");
+
+  const runAutomaticNewsSync = useCallback(async () => {
+    if (!isTauriEnvironment() || automaticNewsSyncInFlight.current) return;
+    automaticNewsSyncInFlight.current = true;
+    try {
+      const report = await dbService.syncNewsFeeds();
+      setAutomaticNewsSyncError(
+        report.errors.length > 0
+          ? `Some feeds could not be refreshed (${report.errors.length}).`
+          : null,
+      );
+      setNewsRefreshVersion((version) => version + 1);
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : typeof cause === "object" && cause !== null && "message" in cause
+          ? String(cause.message)
+          : String(cause);
+      console.error("Automatic news sync failed:", cause);
+      setAutomaticNewsSyncError(message);
+    } finally {
+      automaticNewsSyncInFlight.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+    void runAutomaticNewsSync();
+    const dailyRefresh = window.setInterval(
+      () => void runAutomaticNewsSync(),
+      24 * 60 * 60 * 1000,
+    );
+    return () => window.clearInterval(dailyRefresh);
+  }, [runAutomaticNewsSync]);
+
   const handleVoiceQuery = useCallback(async (question: string) => {
     const trimmedQuestion = question.trim();
     if (!trimmedQuestion) return;
@@ -266,6 +305,8 @@ export function App() {
               storageScanNotice={storageScanNotice}
               onStorageScan={() => void handleStorageScan()}
               onDismissStorageNotice={dismissStorageScanNotice}
+              newsRefreshVersion={newsRefreshVersion}
+              automaticNewsSyncError={automaticNewsSyncError}
             />
           </div>
         )}

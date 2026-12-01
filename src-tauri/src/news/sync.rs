@@ -6,7 +6,8 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use crate::db::repository::{
-    get_enabled_news_sources, insert_articles, update_news_source_sync, NewArticle, NewsSource,
+    get_enabled_news_sources, insert_articles, prune_old_articles, update_news_source_sync,
+    NewArticle, NewsSource,
 };
 use crate::db::DbState;
 use crate::news::fetcher::{fetch_feed, FeedFetchResult, FetchedArticleItem};
@@ -23,12 +24,19 @@ pub struct SyncReport {
     pub total_sources: usize,
     pub fetched_sources: usize,
     pub new_articles: u64,
+    pub pruned_articles: u64,
     pub errors: Vec<String>,
     pub timestamp: String,
 }
 
 /// Orchestrates synchronizing all enabled news feeds concurrently.
 pub async fn sync_all_feeds(db: &DbState) -> Result<SyncReport, String> {
+    // Keep only the most recent 24 hours of fetched articles whenever feeds are refreshed.
+    let pruned_articles = {
+        let conn = db.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        prune_old_articles(&conn, 1)?
+    };
+
     // 1. Get enabled news sources from database
     let sources: Vec<NewsSource> = {
         let conn = db.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
@@ -41,6 +49,7 @@ pub async fn sync_all_feeds(db: &DbState) -> Result<SyncReport, String> {
             total_sources: 0,
             fetched_sources: 0,
             new_articles: 0,
+            pruned_articles,
             errors: Vec::new(),
             timestamp: chrono_now(),
         });
@@ -142,6 +151,7 @@ pub async fn sync_all_feeds(db: &DbState) -> Result<SyncReport, String> {
         total_sources,
         fetched_sources: fetched_count,
         new_articles: inserted_count,
+        pruned_articles,
         errors,
         timestamp: chrono_now(),
     })

@@ -180,7 +180,7 @@ pub fn db_prune_old_articles(
     days: Option<u32>,
 ) -> Result<u64, String> {
     let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
-    prune_old_articles(&conn, days.unwrap_or(30))
+    prune_old_articles(&conn, days.unwrap_or(1))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

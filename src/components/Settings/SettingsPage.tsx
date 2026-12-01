@@ -1860,7 +1860,7 @@ export function SettingsPage({
                     <div>
                       <span className="text-xs font-semibold text-white block">Safe Cache Cleanup</span>
                       <span className="text-[10px] text-neutral-400 block">
-                        Prunes cached articles older than 14 days and notification logs older than 7 days, then runs VACUUM. Briefings, assistant chats, and preferences are permanently kept.
+                        Removes cached articles older than 24 hours and notification logs older than 7 days, then runs VACUUM. Feed sync also automatically removes articles older than 24 hours. Briefings, assistant chats, and preferences are kept.
                       </span>
                     </div>
 

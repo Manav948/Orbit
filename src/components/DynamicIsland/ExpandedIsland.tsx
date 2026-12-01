@@ -74,6 +74,8 @@ interface ExpandedIslandProps {
   storageScanNotice: { kind: "success" | "error"; message: string } | null;
   onStorageScan: () => void;
   onDismissStorageNotice: () => void;
+  newsRefreshVersion: number;
+  automaticNewsSyncError: string | null;
 }
 
 type IslandViewMode = "home" | "intelligence" | "assistant" | "briefings" | "finance" | "news" | "storage";
@@ -180,6 +182,8 @@ export function ExpandedIsland({
   storageScanNotice,
   onStorageScan,
   onDismissStorageNotice,
+  newsRefreshVersion,
+  automaticNewsSyncError,
 }: ExpandedIslandProps) {
   // ── Navigation & View ──────────────────────────────────────────────────────
   const [activeView, setActiveView] = useState<IslandViewMode>(startOnStorage ? "storage" : "home");
@@ -434,6 +438,13 @@ export function ExpandedIsland({
     }
   }, [activeView, loadStories, loadArticles, loadBriefings, loadConversations, loadFinanceQuotes]);
 
+  useEffect(() => {
+    if (newsRefreshVersion === 0) return;
+    loadArticles(true);
+    loadStories();
+    loadBriefings();
+  }, [newsRefreshVersion, loadArticles, loadStories, loadBriefings]);
+
   // Scroll to bottom of assistant messages
   useEffect(() => {
     if (activeView === "assistant") {
@@ -470,7 +481,13 @@ export function ExpandedIsland({
     try {
       const report: SyncReport = await dbService.syncNewsFeeds();
       const newCount = Number(report.new_articles);
-      setSyncStatus(newCount > 0 ? `Updated • ${newCount} new dispatches` : "All feeds up-to-date");
+      const prunedCount = Number(report.pruned_articles);
+      const updateMessage = newCount > 0 ? `Updated • ${newCount} new dispatches` : "Feeds up-to-date";
+      setSyncStatus(
+        prunedCount > 0
+          ? `${updateMessage} • removed ${prunedCount} older than 24 hours`
+          : updateMessage,
+      );
       if (report.errors && report.errors.length > 0) {
         setSyncError(`Warning: ${report.errors.length} feeds had timeouts or errors`);
       }
@@ -482,7 +499,7 @@ export function ExpandedIsland({
         await loadBriefings();
       }
     } catch {
-      setSyncError("Network sync failed. Showing cached dispatches.");
+      setSyncError("Feed sync or 24-hour cleanup failed. Showing cached dispatches.");
     } finally {
       setIsSyncing(false);
       setTimeout(() => setSyncStatus(null), 5000);
@@ -1032,6 +1049,7 @@ export function ExpandedIsland({
                   {totalArticleCount} dispatches
                 </span>
               )}
+
               {quotes.length > 0 && (
                 <span className="flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" />
@@ -1123,6 +1141,15 @@ export function ExpandedIsland({
               </Tooltip>
             </div>
           </form>
+        )}
+
+        {automaticNewsSyncError && activeView !== "storage" && (
+          <div
+            role="alert"
+            className="shrink-0 rounded-md border border-amber-500/20 bg-amber-500/[0.06] px-2.5 py-1.5 text-[9px] text-amber-200"
+          >
+            Automatic news refresh failed. Cached news is still available. {automaticNewsSyncError}
+          </div>
         )}
 
         {/* Sync / Status Banners */}

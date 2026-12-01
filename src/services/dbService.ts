@@ -260,6 +260,7 @@ export interface SyncReport {
   total_sources: number;
   fetched_sources: number;
   new_articles: number;
+  pruned_articles: number;
   errors: string[];
   timestamp: string;
 }
