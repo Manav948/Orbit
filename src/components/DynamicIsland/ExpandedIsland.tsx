@@ -90,6 +90,122 @@ type HomeDetail = "briefing" | "system";
 const PAGE_SIZE = 20;
 const INDIAN_INDEX_REFRESH_INTERVAL_MS = 30_000;
 const INDIA_TIME_ZONE = "Asia/Kolkata";
+const INDIAN_MARKET_HOLIDAYS: Record<string, string> = {
+  "2026-01-26": "Republic Day",
+  "2026-03-04": "Holi",
+  "2026-03-26": "Ram Navami",
+  "2026-03-31": "Mahavir Jayanti",
+  "2026-04-03": "Good Friday",
+  "2026-04-14": "Dr. B. R. Ambedkar Jayanti",
+  "2026-05-01": "Maharashtra Day",
+  "2026-05-27": "Bakri Id",
+  "2026-06-26": "Muharram",
+  "2026-09-14": "Ganesh Chaturthi",
+  "2026-10-02": "Gandhi Jayanti",
+  "2026-10-20": "Dussehra",
+  "2026-11-10": "Diwali-Balipratipada",
+  "2026-11-24": "Guru Nanak Jayanti",
+  "2026-12-25": "Christmas",
+};
+const RECURRING_INDIAN_MARKET_HOLIDAYS: Record<string, string> = {
+  "01-26": "Republic Day",
+  "05-01": "Maharashtra Day",
+  "08-15": "Independence Day",
+  "10-02": "Gandhi Jayanti",
+  "12-25": "Christmas",
+};
+
+interface IndianMarketStatus {
+  isOpen: boolean;
+  message: string;
+}
+
+function getIndianMarketHolidayName(dateKey: string): string | undefined {
+  const listedHoliday = INDIAN_MARKET_HOLIDAYS[dateKey];
+  if (listedHoliday) return listedHoliday;
+  return RECURRING_INDIAN_MARKET_HOLIDAYS[dateKey.slice(5)];
+}
+
+function getIndianDateParts(date: Date) {
+  return new Map(
+    new Intl.DateTimeFormat("en-IN", {
+      timeZone: INDIA_TIME_ZONE,
+      weekday: "short",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(date)
+      .map(({ type, value }) => [type, value]),
+  );
+}
+
+function getIndianMarketStatus(date = new Date()): IndianMarketStatus {
+  const parts = getIndianDateParts(date);
+  const todayKey = `${parts.get("year")}-${parts.get("month")}-${parts.get("day")}`;
+  const weekday = parts.get("weekday") ?? "";
+  const minutes = Number(parts.get("hour")) * 60 + Number(parts.get("minute"));
+  const holidayName = getIndianMarketHolidayName(todayKey);
+  const isWeekday = weekday !== "Sat" && weekday !== "Sun";
+
+  if (!holidayName && isWeekday && minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30) {
+    return { isOpen: true, message: "Market open · quotes refresh every 30 sec" };
+  }
+
+  let nextSessionOffset = holidayName || !isWeekday || minutes >= 15 * 60 + 30 ? 1 : 0;
+  let nextSession: { key: string; weekday: string } | undefined;
+  while (nextSessionOffset <= 14) {
+    const candidate = new Date(Date.UTC(
+      Number(parts.get("year")),
+      Number(parts.get("month")) - 1,
+      Number(parts.get("day")) + nextSessionOffset,
+    ));
+    const candidateParts = getIndianDateParts(candidate);
+    const candidateKey = `${candidateParts.get("year")}-${candidateParts.get("month")}-${candidateParts.get("day")}`;
+    const candidateWeekday = candidateParts.get("weekday") ?? "";
+    if (
+      candidateWeekday !== "Sat" &&
+      candidateWeekday !== "Sun" &&
+      !getIndianMarketHolidayName(candidateKey)
+    ) {
+      nextSession = { key: candidateKey, weekday: candidateWeekday };
+      break;
+    }
+    nextSessionOffset += 1;
+  }
+
+  let nextSessionLabel = "the next trading day";
+  if (nextSession) {
+    if (nextSessionOffset === 0) {
+      nextSessionLabel = "today";
+    } else if (nextSessionOffset === 1) {
+      nextSessionLabel = "tomorrow";
+    } else {
+      const [year, month, day] = nextSession.key.split("-").map(Number);
+      nextSessionLabel = new Intl.DateTimeFormat("en-IN", {
+        timeZone: INDIA_TIME_ZONE,
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      }).format(new Date(Date.UTC(year, month - 1, day, 12)));
+    }
+  }
+
+  const nextOpen = `Next session ${nextSessionLabel} at 9:15 AM IST.`;
+  if (holidayName) {
+    return { isOpen: false, message: `Today is ${holidayName}; the market is closed. ${nextOpen}` };
+  }
+  if (!isWeekday) {
+    return { isOpen: false, message: `Market closed today (${weekday === "Sat" ? "Saturday" : "Sunday"}). ${nextOpen}` };
+  }
+  if (minutes < 9 * 60 + 15) {
+    return { isOpen: false, message: `Market opens today at 9:15 AM IST.` };
+  }
+  return { isOpen: false, message: `Market closed for today. ${nextOpen}` };
+}
 
 function renderBriefing(summary: string) {
   const lines = summary
@@ -140,24 +256,6 @@ function formatIndexValue(value: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value);
-}
-
-function isWithinIndianMarketSession(date = new Date()): boolean {
-  const parts = new Map(
-    new Intl.DateTimeFormat("en-IN", {
-      timeZone: INDIA_TIME_ZONE,
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(date)
-      .map(({ type, value }) => [type, value]),
-  );
-  const weekday = parts.get("weekday");
-  const minutes = Number(parts.get("hour")) * 60 + Number(parts.get("minute"));
-
-  return weekday !== "Sat" && weekday !== "Sun" && minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30;
 }
 
 function formatIndianMarketTime(timestamp: number): string {
@@ -267,7 +365,8 @@ export function ExpandedIsland({
   const [financeError, setFinanceError] = useState<string | null>(null);
   const [indianMarketError, setIndianMarketError] = useState<string | null>(null);
   const [exchangeRateError, setExchangeRateError] = useState<string | null>(null);
-  const [isIndianMarketOpen, setIsIndianMarketOpen] = useState(isWithinIndianMarketSession);
+  const [indianMarketStatus, setIndianMarketStatus] = useState(getIndianMarketStatus);
+  const isIndianMarketOpen = indianMarketStatus.isOpen;
   const [isUpdatingIndianIndices, setIsUpdatingIndianIndices] = useState(false);
   const [indianIndicesCheckedAt, setIndianIndicesCheckedAt] = useState<number | null>(null);
   const indianIndexRequestInFlight = useRef(false);
@@ -502,12 +601,12 @@ export function ExpandedIsland({
   useEffect(() => {
     if (activeView !== "finance") return;
 
-    setIsIndianMarketOpen(isWithinIndianMarketSession());
     const refreshDuringMarketSession = () => {
-      const marketOpen = isWithinIndianMarketSession();
-      setIsIndianMarketOpen(marketOpen);
-      if (marketOpen) void refreshIndianIndices();
+      const status = getIndianMarketStatus();
+      setIndianMarketStatus(status);
+      if (status.isOpen) void refreshIndianIndices();
     };
+    refreshDuringMarketSession();
     const intervalId = window.setInterval(
       refreshDuringMarketSession,
       INDIAN_INDEX_REFRESH_INTERVAL_MS,
@@ -2078,12 +2177,8 @@ export function ExpandedIsland({
                     Indian indices
                   </h3>
                   <div className="shrink-0 text-right">
-                    <p className="text-[9px] font-medium text-neutral-300">
-                      {isUpdatingIndianIndices
-                        ? "Checking quotes…"
-                        : isIndianMarketOpen
-                          ? "Scheduled session · 30 sec"
-                          : "Outside scheduled hours"}
+                    <p className={`max-w-56 text-[9px] font-medium ${isIndianMarketOpen ? "text-emerald-300" : "text-neutral-300"}`}>
+                      {isUpdatingIndianIndices ? "Checking quotes…" : indianMarketStatus.message}
                     </p>
                     <p className="text-[8px] text-neutral-500">
                       {indianIndicesCheckedAt
@@ -2093,7 +2188,7 @@ export function ExpandedIsland({
                   </div>
                 </div>
                 <p className="text-[9px] leading-relaxed text-neutral-500">
-                  Weekdays, 9:15 AM–3:30 PM IST (holidays not checked) · Free quotes may be delayed, not exchange ticks.
+                  Scheduled session: weekdays, 9:15 AM–3:30 PM IST · Free quotes may be delayed, not exchange ticks.
                 </p>
 
                 {indianMarketError && (
@@ -2111,7 +2206,7 @@ export function ExpandedIsland({
                 ) : indianIndices.length > 0 ? (
                   <div className="grid grid-cols-2 gap-2">
                     {indianIndices.map((index) => {
-                      const isPositive = index.change >= 0;
+                      const isPositive = index.change_percent >= 0;
                       const isSensex = index.symbol === "^BSESN";
                       return (
                         <article key={index.symbol} className="p-2.5 rounded-xl bg-white/[0.025] border border-white/[0.07] min-w-0 transition-colors duration-300">
@@ -2127,10 +2222,12 @@ export function ExpandedIsland({
                                 {formatIndexValue(index.price)}
                               </div>
                               <div className={`flex items-center gap-0.5 text-[9px] font-mono ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
-                                {isPositive ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
+                                {isPositive
+                                  ? <TrendingUp className="w-2.5 h-2.5 text-emerald-400" />
+                                  : <TrendingDown className="w-2.5 h-2.5 text-rose-400" />}
                                 <span className="tabular-nums">
                                   {isPositive ? "+" : "−"}{formatIndexValue(Math.abs(index.change))}
-                                  <span className="text-neutral-400"> ({isPositive ? "+" : ""}{index.change_percent.toFixed(2)}%)</span>
+                                  <span className="text-neutral-400"> ({isPositive ? "+" : "−"}{Math.abs(index.change_percent).toFixed(2)}%)</span>
                                 </span>
                               </div>
                             </div>
@@ -2205,7 +2302,7 @@ export function ExpandedIsland({
                           close: candle.close * multiplier,
                         })),
                       };
-                      const isPositive = displayedQuote.change >= 0;
+                      const isPositive = quote.change_percent >= 0;
                       return (
                         <article
                           key={quote.symbol}
@@ -2237,10 +2334,12 @@ export function ExpandedIsland({
                               {formatCurrencyValue(displayedQuote.price, displayCurrency)}
                             </div>
                             <div className={`inline-flex items-center gap-0.5 text-[9px] font-mono font-semibold ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
-                              {isPositive ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
+                              {isPositive
+                                ? <TrendingUp className="w-2.5 h-2.5 text-emerald-400" />
+                                : <TrendingDown className="w-2.5 h-2.5 text-rose-400" />}
                               <span>
                                 {isPositive ? "+" : "−"}{formatCurrencyValue(Math.abs(displayedQuote.change), displayCurrency)}
-                                <span className="text-neutral-400"> ({isPositive ? "+" : ""}{quote.change_percent.toFixed(2)}%)</span>
+                                <span className="text-neutral-400"> ({isPositive ? "+" : "−"}{Math.abs(quote.change_percent).toFixed(2)}%)</span>
                               </span>
                             </div>
                           </div>
