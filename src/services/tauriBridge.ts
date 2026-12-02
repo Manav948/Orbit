@@ -1,5 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { SystemInfo, AppStatus, WindowGeometry, AppError, UserPreferences } from "../types/desktop";
+import type {
+  SystemInfo,
+  AppStatus,
+  WindowGeometry,
+  AppError,
+  UserPreferences,
+  VsCodeDiagnosticContext,
+} from "../types/desktop";
 import { DEFAULT_PREFERENCES } from "../types/desktop";
 
 /**
@@ -72,6 +79,16 @@ export const tauriBridge = {
 
     try {
       return await invoke<AppStatus>("get_app_status");
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
+  async takeVsCodeDiagnostic(): Promise<VsCodeDiagnosticContext | null> {
+    if (!isTauriEnvironment()) return null;
+
+    try {
+      return await invoke<VsCodeDiagnosticContext | null>("take_vscode_diagnostic");
     } catch (err) {
       throw normalizeError(err);
     }

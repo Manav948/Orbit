@@ -16,6 +16,7 @@ interface CollapsedIslandProps {
   voiceAnswer: AiAnswer | null;
   voiceAnswerLoading: boolean;
   voiceAnswerError: string | null;
+  voiceActionResponse: string | null;
   voiceAnswerMinimized: boolean;
   onOpenVoiceAnswer: () => void;
   onMinimizeVoiceAnswer: () => void;
@@ -32,6 +33,7 @@ export function CollapsedIsland({
   voiceAnswer,
   voiceAnswerLoading,
   voiceAnswerError,
+  voiceActionResponse,
   voiceAnswerMinimized,
   onOpenVoiceAnswer,
   onMinimizeVoiceAnswer,
@@ -95,7 +97,15 @@ export function CollapsedIsland({
             <span className="font-semibold text-xs tracking-tight text-foreground pointer-events-none">Orbit</span>
             {hasVoiceAnswer && (
               <span className="truncate text-[10px] text-muted-foreground">
-                {voiceAnswerLoading ? "Thinking..." : voiceAnswer ? "Voice answer" : voiceAnswerError ? "Answer unavailable" : "Voice question"}
+                {voiceAnswerLoading
+                  ? "Thinking..."
+                  : voiceActionResponse
+                    ? "Command complete"
+                    : voiceAnswer
+                      ? "Voice answer"
+                      : voiceAnswerError
+                        ? "Answer unavailable"
+                        : "Voice question"}
               </span>
             )}
           </div>
@@ -251,6 +261,8 @@ export function CollapsedIsland({
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-foreground" />
                   <span>Checking current sources...</span>
                 </div>
+              ) : voiceActionResponse ? (
+                <p className="text-muted-foreground">{voiceActionResponse}</p>
               ) : voiceAnswer ? (
                 <AnswerContent content={voiceAnswer.answer} />
               ) : (

@@ -133,6 +133,82 @@ pub fn get_preferences(app: tauri::AppHandle) -> Result<UserPreferences, String>
     Ok(load_preferences_internal(&app))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VsCodeDiagnostic {
+    pub line: u32,
+    pub severity: String,
+    pub message: String,
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VsCodeDiagnosticContext {
+    pub file_name: String,
+    pub code_context: String,
+    pub diagnostics: Vec<VsCodeDiagnostic>,
+    pub captured_at_ms: u64,
+}
+
+#[tauri::command]
+pub fn take_vscode_diagnostic(
+    app: tauri::AppHandle,
+) -> Result<Option<VsCodeDiagnosticContext>, String> {
+    const MAX_INBOX_BYTES: u64 = 16 * 1024;
+    const MAX_CONTEXT_BYTES: usize = 5 * 1024;
+    const MAX_AGE_MS: u64 = 5 * 60 * 1000;
+
+    let inbox_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("Failed to get Orbit config directory: {e}"))?
+        .join("vscode-diagnostic.json");
+    if !inbox_path.exists() {
+        return Ok(None);
+    }
+
+    let metadata = fs::metadata(&inbox_path)
+        .map_err(|e| format!("Failed to inspect VS Code diagnostic inbox: {e}"))?;
+    if metadata.len() > MAX_INBOX_BYTES {
+        fs::remove_file(&inbox_path)
+            .map_err(|e| format!("Failed to remove oversized VS Code diagnostic inbox: {e}"))?;
+        return Err("VS Code diagnostic context exceeded the allowed size.".to_string());
+    }
+
+    let content = fs::read_to_string(&inbox_path)
+        .map_err(|e| format!("Failed to read VS Code diagnostic inbox: {e}"))?;
+    fs::remove_file(&inbox_path)
+        .map_err(|e| format!("Failed to clear VS Code diagnostic inbox: {e}"))?;
+
+    let context: VsCodeDiagnosticContext = serde_json::from_str(&content)
+        .map_err(|e| format!("Invalid VS Code diagnostic context: {e}"))?;
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| format!("System clock is before the Unix epoch: {e}"))?
+        .as_millis() as u64;
+
+    if context.captured_at_ms > now_ms || now_ms - context.captured_at_ms > MAX_AGE_MS {
+        return Ok(None);
+    }
+    if context.file_name.trim().is_empty()
+        || context.file_name.len() > 255
+        || context.code_context.len() > MAX_CONTEXT_BYTES
+        || context.diagnostics.is_empty()
+        || context.diagnostics.len() > 8
+        || context.diagnostics.iter().any(|diagnostic| {
+            !matches!(diagnostic.severity.as_str(), "error" | "warning")
+                || diagnostic.message.trim().is_empty()
+                || diagnostic.message.len() > 200
+                || diagnostic.code.as_ref().is_some_and(|code| code.len() > 100)
+        })
+    {
+        return Err("VS Code diagnostic context failed validation.".to_string());
+    }
+
+    Ok(Some(context))
+}
+
 #[tauri::command]
 pub fn save_preferences(app: tauri::AppHandle, preferences: UserPreferences) -> Result<(), String> {
     save_preferences_internal(&app, &preferences)

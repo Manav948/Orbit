@@ -60,6 +60,18 @@ export interface NotificationsPreferences {
   sound_enabled: boolean;
 }
 
+export interface VsCodeDiagnosticContext {
+  fileName: string;
+  codeContext: string;
+  diagnostics: Array<{
+    line: number;
+    severity: "error" | "warning";
+    message: string;
+    code: string | null;
+  }>;
+  capturedAtMs: number;
+}
+
 export interface UserPreferences {
   launch_at_startup: boolean;
   start_minimized: boolean;

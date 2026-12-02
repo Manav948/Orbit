@@ -55,6 +55,7 @@ import {
   type StockCandle,
 } from "../../services/dbService";
 import { isTauriEnvironment } from "../../services/tauriBridge";
+import { runApprovedDesktopCommand } from "../../services/desktopVoiceCommands";
 import type { StorageScanReport } from "../../services/storageService";
 import { voiceService } from "../../services/voiceService";
 import { ttsService } from "../../services/ttsService";
@@ -767,6 +768,20 @@ export function ExpandedIsland({
     setMessages((prev) => [...prev, tempUserMsg]);
 
     try {
+      const desktopCommandReply = await runApprovedDesktopCommand(text);
+      if (desktopCommandReply) {
+        const assistantMsg: ConversationMessage = {
+          id: Date.now() + 1,
+          conversation_id: activeConversationId || 0,
+          role: "assistant",
+          content: desktopCommandReply,
+          created_at: "Just now",
+        };
+        setMessages((prev) => [...prev, assistantMsg]);
+        if (speakResponse) ttsService.speak(desktopCommandReply);
+        return;
+      }
+
       const reply = await dbService.sendAssistantMessage(text, activeConversationId || undefined);
       setActiveConversationId(reply.conversation_id);
 
@@ -1969,7 +1984,7 @@ export function ExpandedIsland({
                 type="text"
                 value={assistantInput}
                 onChange={(e) => setAssistantInput(e.target.value)}
-                placeholder="Message Orbit (or click microphone to speak)..."
+                placeholder="Ask Orbit or click the microphone to speak..."
                 className="h-7 border-0 bg-transparent px-0 py-0 text-xs font-medium text-white placeholder:text-neutral-500 focus-visible:ring-0 shadow-none flex-1"
               />
 
@@ -1992,7 +2007,7 @@ export function ExpandedIsland({
                   >
                     <Mic className="w-3 h-3" />
                   </TooltipTrigger>
-                  <TooltipContent side="top">Voice Dictation</TooltipContent>
+                  <TooltipContent side="top">Speak a question, open LinkedIn/YouTube, or search for a song</TooltipContent>
                 </Tooltip>
 
                 <Button

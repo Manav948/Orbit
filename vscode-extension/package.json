@@ -1,0 +1,44 @@
+{
+  "name": "orbit-vscode-companion",
+  "displayName": "Orbit VS Code Companion",
+  "description": "Send opt-in active-file diagnostics to Orbit for AI feedback.",
+  "version": "0.1.0",
+  "publisher": "orbit",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Manav948/Orbit.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:orbit.reviewCurrentDiagnostics"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "orbit.reviewCurrentDiagnostics",
+        "title": "Orbit: Review Current Diagnostics"
+      }
+    ],
+    "configuration": {
+      "title": "Orbit",
+      "properties": {
+        "orbit.proactiveDiagnosticsEnabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "markdownDescription": "When enabled, send excerpts around errors and warnings in the active file to Orbit and your configured AI provider. Orbit stores the review in its conversation history and never edits files automatically."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package"
+  }
+}

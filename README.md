@@ -16,6 +16,8 @@ Orbit lives as a **Dynamic Island** at the top-center of your screen. Press **Al
 | AI Daily Briefings | Morning, Overnight, World, Technology, Finance summaries |
 | Multi-Provider AI | Groq · OpenAI · Google Gemini (user-selectable) |
 | Conversational Assistant | Multi-turn chat with news context injection |
+| Voice Desktop Commands | Use the pill microphone or assistant mic to open LinkedIn/YouTube or search for a song |
+| VS Code Companion | Optional opt-in diagnostics review through the Orbit AI provider |
 | Finance Intelligence | Finnhub real-time quotes · 7-point sparklines · watchlist |
 | Voice & Speech | Web Speech API dictation + TTS with system voices |
 | Desktop Notifications | Windows toast alerts with quiet-hours schedule |
@@ -123,6 +125,7 @@ npm run tauri build
 | [CONFIGURATION.md](CONFIGURATION.md) | AI providers, finance API, RSS feeds, shortcuts, voice |
 | [SECURITY.md](SECURITY.md) | API key isolation, URL validation, IPC hardening, DB integrity |
 | [BUILD.md](BUILD.md) | Dev environment setup, release build, CI/CD checklist |
+| [VS Code Companion](vscode-extension/README.md) | Install the VS Code extension and enable diagnostics feedback |
 | [CHANGELOG.md](CHANGELOG.md) | Full development history across all 10 stages |
 
 ---
