@@ -22,8 +22,9 @@ use commands::db_commands::{
 use commands::system::{
     get_app_status, get_preferences, get_system_info, get_window_geometry, hide_window,
     is_shortcut_registered, load_preferences_internal, ping, position_window_top_center,
-    register_shortcut, save_preferences, set_island_geometry, set_launch_at_startup, show_window,
-    system_get_process_metrics, take_vscode_diagnostic, update_global_shortcut,
+    launch_chrome, register_shortcut, save_preferences, set_island_geometry,
+    set_launch_at_startup, show_window, system_get_process_metrics, take_vscode_diagnostic,
+    update_global_shortcut,
 };
 use commands::storage::{get_drive_usage, scan_c_drive};
 use db::connection::init_db;
@@ -229,6 +230,7 @@ pub fn run() {
             save_preferences,
             take_vscode_diagnostic,
             set_launch_at_startup,
+            launch_chrome,
             update_global_shortcut,
             // Database commands (existing & news engine)
             db_get_setting,

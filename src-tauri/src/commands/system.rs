@@ -259,6 +259,36 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn launch_chrome() -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut candidates = Vec::new();
+        for variable in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
+            if let Some(root) = std::env::var_os(variable) {
+                candidates.push(
+                    PathBuf::from(root)
+                        .join("Google")
+                        .join("Chrome")
+                        .join("Application")
+                        .join("chrome.exe"),
+                );
+            }
+        }
+
+        for path in candidates {
+            if path.is_file() {
+                std::process::Command::new(&path)
+                    .spawn()
+                    .map_err(|e| format!("Failed to launch Chrome at {}: {e}", path.display()))?;
+                return Ok(true);
+            }
+        }
+    }
+
+    Ok(false)
+}
+
+#[tauri::command]
 pub fn update_global_shortcut(
     app: tauri::AppHandle,
     new_shortcut_str: String,

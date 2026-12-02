@@ -278,6 +278,16 @@ export const tauriBridge = {
     }
   },
 
+  async launchChrome(): Promise<boolean> {
+    if (!isTauriEnvironment()) return false;
+
+    try {
+      return await invoke<boolean>("launch_chrome");
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
   /**
    * Updates global keyboard shortcut with automatic fallback rollback on conflict.
    */

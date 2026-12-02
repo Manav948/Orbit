@@ -16,7 +16,7 @@ Orbit lives as a **Dynamic Island** at the top-center of your screen. Press **Al
 | AI Daily Briefings | Morning, Overnight, World, Technology, Finance summaries |
 | Multi-Provider AI | Groq · OpenAI · Google Gemini (user-selectable) |
 | Conversational Assistant | Multi-turn chat with news context injection |
-| Voice Desktop Commands | Use the pill microphone or assistant mic to open LinkedIn/YouTube or search for a song |
+| Voice Desktop Commands | Use the pill or assistant mic for approved websites, Chrome, web/music searches, and time/date |
 | VS Code Companion | Optional opt-in diagnostics review through the Orbit AI provider |
 | Finance Intelligence | Finnhub real-time quotes · 7-point sparklines · watchlist |
 | Voice & Speech | Web Speech API dictation + TTS with system voices |
@@ -95,6 +95,17 @@ npm run tauri build
 |---|---|
 | Toggle Dynamic Island | **Alt+Space** (configurable in Settings → Shortcuts) |
 | Close / hide island | Click outside or press **Alt+Space** again |
+
+## 🎙 Voice Commands
+
+Click the pill microphone or Assistant microphone, speak a command, and pause for transcription. Examples:
+
+- “Open Gemini AI”, “open Instagram”, “open LinkedIn”, or “open Gmail”
+- “Open Chrome” (if Chrome is not installed, Orbit opens its official download page in your default browser)
+- “Search the web for …” or “play … on YouTube” (YouTube opens search results; select a result to start playback)
+- “What time is it?” or “What is the date?”
+
+Orbit only opens sites in its approved allowlist; unrecognized requests are treated as questions, not executed as system commands. The microphone is push-to-talk and does not listen for a wake word.
 
 ---
 
