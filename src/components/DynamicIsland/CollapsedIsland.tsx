@@ -48,6 +48,7 @@ export function CollapsedIsland({
   const hasVoiceAnswer = voiceQuestion !== null;
   const isSpeaking = speechState.isSpeaking;
   const showSideWaveform = !hasVoiceAnswer || voiceAnswerMinimized;
+  const compactWaveform = hasVoiceAnswer && voiceAnswerMinimized;
   const showStorageStatus = isStorageScanning || storageScanNotice !== null;
 
   useEffect(() => ttsService.onStateChange(setSpeechState), []);
@@ -92,11 +93,15 @@ export function CollapsedIsland({
         } cursor-pointer transition-colors duration-150 select-none`}
       >
         <div className="relative flex h-[40px] items-center justify-between gap-2" data-tauri-drag-region="false">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div
+            className={`flex min-w-0 flex-1 items-center gap-2 ${
+              showSideWaveform && !showStorageStatus ? "max-w-[96px] overflow-hidden" : ""
+            }`}
+          >
             <OrbitLogo className="h-[17px] w-[17px] shrink-0 text-foreground" />
-            <span className="font-semibold text-xs tracking-tight text-foreground pointer-events-none">Orbit</span>
-            {hasVoiceAnswer && (
-              <span className="truncate text-[10px] text-muted-foreground">
+            <span className="shrink-0 font-semibold text-xs tracking-tight text-foreground pointer-events-none">Orbit</span>
+            {hasVoiceAnswer && !showSideWaveform && (
+              <span className="min-w-0 truncate text-[10px] text-muted-foreground">
                 {voiceAnswerLoading
                   ? "Thinking..."
                   : voiceActionResponse
@@ -112,15 +117,17 @@ export function CollapsedIsland({
 
           {showSideWaveform && !showStorageStatus && (
             <div
-              className={`pointer-events-none absolute left-1/2 top-1/2 flex h-7 w-[84px] -translate-x-1/2 -translate-y-1/2 items-center justify-center ${
-                isSpeaking ? "text-primary/80" : "text-slate-900/80"
+              className={`pointer-events-none absolute left-1/2 top-1/2 flex h-7 ${
+                compactWaveform ? "w-[64px]" : "w-[84px]"
+              } -translate-x-1/2 -translate-y-1/2 items-center justify-center ${
+                isSpeaking ? "text-primary/80 dark:text-white/80" : "text-foreground/80"
               }`}
               aria-hidden
             >
               <VoiceWaveform
                 state={micPulse ? "listening" : isSpeaking ? "speaking" : "idle"}
-                bars={30}
-                height={18}
+                bars={compactWaveform ? 18 : 24}
+                height={compactWaveform ? 14 : 18}
                 className="items-center justify-center gap-[1.5px]"
               />
             </div>
