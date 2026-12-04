@@ -1,6 +1,6 @@
 [package]
 name = "desktop-intelligence-assistant"
-version = "0.1.0"
+version = "0.1.1"
 description = "Desktop Intelligence Assistant - Lightweight Windows desktop application"
 authors = ["Desktop Intelligence Assistant Team"]
 edition = "2021"
