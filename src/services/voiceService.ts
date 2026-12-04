@@ -18,6 +18,10 @@ export interface VoiceRecognitionStatus {
 
 export interface VoiceRecognitionOptions {
   autoStopAfterSilenceMs?: number;
+  initialSpeechTimeoutMs?: number;
+  maxRecordingMs?: number;
+  discardIfNoSpeech?: boolean;
+  isCancelled?: () => boolean;
 }
 
 class VoiceRecognitionService {
@@ -27,7 +31,11 @@ class VoiceRecognitionService {
   private isListening = false;
   private isTranscribing = false;
   private silenceMonitorId: number | null = null;
+  private maxRecordingTimeoutId: number | null = null;
   private audioContext: AudioContext | null = null;
+  private speechDetected = false;
+  private discardIfNoSpeech = false;
+  private wakeSessionId = 0;
   private statusListeners: Array<(status: VoiceRecognitionStatus) => void> = [];
 
   private onTranscriptCallback: ((text: string, isFinal: boolean) => void) | null = null;
@@ -102,6 +110,8 @@ class VoiceRecognitionService {
     this.onErrorCallback = onError;
     this.onEndCallback = onEnd || null;
     this.audioChunks = [];
+    this.speechDetected = false;
+    this.discardIfNoSpeech = options.discardIfNoSpeech ?? false;
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -111,6 +121,11 @@ class VoiceRecognitionService {
           noiseSuppression: true,
         },
       });
+
+      if (options.isCancelled?.()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
 
       this.mediaStream = stream;
 
@@ -137,7 +152,9 @@ class VoiceRecognitionService {
         this.isListening = false;
         this.cleanupStream();
 
-        if (this.audioChunks.length === 0) {
+        if (this.audioChunks.length === 0 || (this.discardIfNoSpeech && !this.speechDetected)) {
+          this.audioChunks = [];
+          this.discardIfNoSpeech = false;
           if (this.onEndCallback) this.onEndCallback();
           this.notify(null);
           return;
@@ -165,6 +182,8 @@ class VoiceRecognitionService {
         } finally {
           this.isTranscribing = false;
           this.audioChunks = [];
+          this.discardIfNoSpeech = false;
+          this.speechDetected = false;
           if (this.onEndCallback) {
             this.onEndCallback();
           }
@@ -182,8 +201,17 @@ class VoiceRecognitionService {
 
       recorder.start(250); // collect in 250ms chunks
       this.isListening = true;
+      if (options.maxRecordingMs) {
+        this.maxRecordingTimeoutId = window.setTimeout(() => {
+          if (this.isListening) this.stopListening();
+        }, options.maxRecordingMs);
+      }
       if (options.autoStopAfterSilenceMs) {
-        this.startSilenceMonitor(stream, options.autoStopAfterSilenceMs);
+        this.startSilenceMonitor(
+          stream,
+          options.autoStopAfterSilenceMs,
+          options.initialSpeechTimeoutMs,
+        );
       }
       this.notify(null);
       return true;
@@ -223,6 +251,65 @@ class VoiceRecognitionService {
     return true;
   }
 
+  public startWakeWordListening(
+    onTranscript: (text: string) => void,
+    onError: (errorMessage: string) => void,
+  ): () => void {
+    let stopped = false;
+    let restartTimer: number | null = null;
+    const sessionId = ++this.wakeSessionId;
+
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      if (sessionId === this.wakeSessionId) this.wakeSessionId += 1;
+      if (restartTimer !== null) {
+        window.clearTimeout(restartTimer);
+        restartTimer = null;
+      }
+      if (this.isListening) {
+        if (!this.speechDetected) this.discardIfNoSpeech = true;
+        this.stopListening();
+      }
+    };
+
+    const reportError = (error: string) => {
+      if (stopped) return;
+      stop();
+      onError(error);
+    };
+
+    const listen = async () => {
+      if (stopped || sessionId !== this.wakeSessionId) return;
+      const started = await this.startListeningAsync(
+        (transcript) => {
+          if (!stopped) onTranscript(transcript);
+        },
+        reportError,
+        () => {
+          if (!stopped) restartTimer = window.setTimeout(() => void listen(), 350);
+        },
+        {
+          autoStopAfterSilenceMs: 1200,
+          initialSpeechTimeoutMs: 1200,
+          maxRecordingMs: 8000,
+          discardIfNoSpeech: true,
+          isCancelled: () => stopped || sessionId !== this.wakeSessionId,
+        },
+      );
+
+      if (stopped && started && this.isListening) {
+        if (!this.speechDetected) this.discardIfNoSpeech = true;
+        this.stopListening();
+      } else if (!started && !stopped) {
+        reportError("Could not start wake-word listening.");
+      }
+    };
+
+    void listen();
+    return stop;
+  }
+
   /**
    * Stop listening and trigger transcription of recorded speech.
    */
@@ -252,9 +339,16 @@ class VoiceRecognitionService {
     }
   }
 
-  private startSilenceMonitor(stream: MediaStream, silenceTimeoutMs: number) {
+  private startSilenceMonitor(
+    stream: MediaStream,
+    silenceTimeoutMs: number,
+    initialSpeechTimeoutMs?: number,
+  ) {
     if (typeof window.AudioContext === "undefined") {
-      this.onErrorCallback?.("Automatic silence detection is unavailable; tap the microphone again to send.");
+      const message = "Automatic silence detection is unavailable in this runtime.";
+      this.onErrorCallback?.(message);
+      this.notify(message);
+      this.stopListening();
       return;
     }
 
@@ -269,14 +363,16 @@ class VoiceRecognitionService {
         void context.resume().catch((err: unknown) => {
           const message = err instanceof Error ? err.message : "Audio context could not resume.";
           this.stopSilenceMonitor();
-          this.onErrorCallback?.(`Automatic stop unavailable: ${message}. Tap the microphone again to send.`);
+          this.onErrorCallback?.(`Automatic silence detection is unavailable: ${message}`);
           this.notify(message);
+          this.stopListening();
         });
       }
 
       const samples = new Uint8Array(analyser.fftSize);
       let speechDetected = false;
       let silenceStartedAt: number | null = null;
+      const monitorStartedAt = Date.now();
 
       this.silenceMonitorId = window.setInterval(() => {
         if (!this.isListening) {
@@ -293,7 +389,14 @@ class VoiceRecognitionService {
 
         if (volume >= 0.02) {
           speechDetected = true;
+          this.speechDetected = true;
           silenceStartedAt = null;
+        } else if (
+          !speechDetected &&
+          initialSpeechTimeoutMs &&
+          Date.now() - monitorStartedAt >= initialSpeechTimeoutMs
+        ) {
+          this.stopListening();
         } else if (speechDetected) {
           silenceStartedAt ??= Date.now();
           if (Date.now() - silenceStartedAt >= silenceTimeoutMs) {
@@ -304,8 +407,9 @@ class VoiceRecognitionService {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Audio silence detection failed.";
       this.stopSilenceMonitor();
-      this.onErrorCallback?.(`Automatic stop unavailable: ${message}. Tap the microphone again to send.`);
+      this.onErrorCallback?.(`Automatic silence detection is unavailable: ${message}`);
       this.notify(message);
+      this.stopListening();
     }
   }
 
@@ -313,6 +417,10 @@ class VoiceRecognitionService {
     if (this.silenceMonitorId !== null) {
       window.clearInterval(this.silenceMonitorId);
       this.silenceMonitorId = null;
+    }
+    if (this.maxRecordingTimeoutId !== null) {
+      window.clearTimeout(this.maxRecordingTimeoutId);
+      this.maxRecordingTimeoutId = null;
     }
     if (this.audioContext) {
       const context = this.audioContext;

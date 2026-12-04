@@ -11,6 +11,7 @@ import { usePreferences } from "./hooks/usePreferences";
 import { tauriBridge, isTauriEnvironment } from "./services/tauriBridge";
 import { dbService, type AiAnswer } from "./services/dbService";
 import { runApprovedDesktopCommand } from "./services/desktopVoiceCommands";
+import { voiceService } from "./services/voiceService";
 import { storageService, type StorageScanReport } from "./services/storageService";
 import { ttsService } from "./services/ttsService";
 
@@ -19,6 +20,13 @@ type StorageScanNotice = {
   kind: "success" | "error";
   message: string;
 };
+
+function getWakeWordCommand(transcript: string): { recognized: boolean; command: string } {
+  const match = transcript.trim().match(/^(?:(?:hey|hi)\s+)?(?:orbit|oribit|orbi)\b[\s,.:;!?-]*(.*)$/i);
+  return match
+    ? { recognized: true, command: match[1].trim() }
+    : { recognized: false, command: "" };
+}
 
 export function App() {
   const { systemInfo, appStatus, windowGeometry } = useDesktopStatus();
@@ -48,6 +56,9 @@ export function App() {
   const [voiceAnswerLoading, setVoiceAnswerLoading] = useState(false);
   const [voiceAnswerError, setVoiceAnswerError] = useState<string | null>(null);
   const [voiceActionResponse, setVoiceActionResponse] = useState<string | null>(null);
+  const [wakeListening, setWakeListening] = useState(false);
+  const [wakeListeningError, setWakeListeningError] = useState<string | null>(null);
+  const [assistantSpeaking, setAssistantSpeaking] = useState(() => ttsService.getState().isSpeaking);
   const [storageScanReport, setStorageScanReport] = useState<StorageScanReport | null>(null);
   const [isStorageScanning, setIsStorageScanning] = useState(false);
   const [storageScanError, setStorageScanError] = useState<string | null>(null);
@@ -57,6 +68,8 @@ export function App() {
   const [automaticNewsSyncError, setAutomaticNewsSyncError] = useState<string | null>(null);
   const startupModeApplied = useRef(false);
   const voiceAnswerRequestId = useRef(0);
+  const wakeCommandPending = useRef(false);
+  const wakeCommandTimeout = useRef<number | null>(null);
   const storageScanInFlight = useRef(false);
   const automaticNewsSyncInFlight = useRef(false);
   const editorReviewConversationId = useRef<number | null>(null);
@@ -74,6 +87,8 @@ export function App() {
     startupModeApplied.current = true;
     void transitionTo(preferences.default_island_mode);
   }, [preferencesLoading, preferences.default_island_mode, transitionTo]);
+
+  useEffect(() => ttsService.onStateChange(({ isSpeaking }) => setAssistantSpeaking(isSpeaking)), []);
 
   const handleExpand = () => {
     setOpenStorageOnExpand(false);
@@ -207,6 +222,59 @@ export function App() {
       }
     }
   }, [transitionTo]);
+
+  useEffect(() => {
+    if (preferencesLoading || mode !== "collapsed" || voiceAnswerLoading || assistantSpeaking) {
+      return;
+    }
+
+    setWakeListeningError(null);
+    setWakeListening(true);
+    const stopListening = voiceService.startWakeWordListening((transcript) => {
+      const { recognized, command } = getWakeWordCommand(transcript);
+      if (recognized) {
+        wakeCommandPending.current = false;
+        if (wakeCommandTimeout.current !== null) {
+          window.clearTimeout(wakeCommandTimeout.current);
+          wakeCommandTimeout.current = null;
+        }
+        if (command) {
+          void handleVoiceQuery(command);
+        } else {
+          wakeCommandPending.current = true;
+          wakeCommandTimeout.current = window.setTimeout(() => {
+            wakeCommandPending.current = false;
+            wakeCommandTimeout.current = null;
+          }, 7000);
+        }
+        return;
+      }
+
+      if (wakeCommandPending.current && transcript.trim()) {
+        wakeCommandPending.current = false;
+        if (wakeCommandTimeout.current !== null) {
+          window.clearTimeout(wakeCommandTimeout.current);
+          wakeCommandTimeout.current = null;
+        }
+        void handleVoiceQuery(transcript.trim());
+      }
+    }, (error) => {
+      console.error("Wake-word listening failed:", error);
+      setWakeListening(false);
+      setWakeListeningError(error);
+    });
+
+    return () => {
+      stopListening();
+      wakeCommandPending.current = false;
+      if (wakeCommandTimeout.current !== null) {
+        window.clearTimeout(wakeCommandTimeout.current);
+        wakeCommandTimeout.current = null;
+      }
+      setWakeListening(false);
+    };
+  }, [assistantSpeaking, handleVoiceQuery, mode, preferencesLoading, voiceAnswerLoading]);
+
   const handleDismissVoiceAnswer = useCallback(() => {
     voiceAnswerRequestId.current += 1;
     setVoiceQuestion(null);
@@ -338,7 +406,8 @@ export function App() {
           <div className="animate-in fade-in zoom-in-95 duration-200">
             <CollapsedIsland
               onExpand={handleExpand}
-              onVoiceQuery={handleVoiceQuery}
+              wakeListening={wakeListening}
+              wakeListeningError={wakeListeningError}
               voiceQuestion={voiceQuestion}
               voiceAnswer={voiceAnswer}
               voiceAnswerLoading={voiceAnswerLoading}

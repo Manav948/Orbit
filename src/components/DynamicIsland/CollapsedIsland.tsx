@@ -3,7 +3,6 @@ import { Mic, ChevronDown, Loader2, X, BookOpen, Minus, CheckCircle2, AlertTrian
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { OrbitLogo } from "../icons";
-import { voiceService } from "../../services/voiceService";
 import { ttsService, type TtsState } from "../../services/ttsService";
 import { AnswerContent } from "./AnswerContent";
 import { VoiceWaveform } from "../ui/voice-waveform";
@@ -11,7 +10,8 @@ import type { AiAnswer } from "../../services/dbService";
 
 interface CollapsedIslandProps {
   onExpand: () => void;
-  onVoiceQuery: (query: string) => void;
+  wakeListening: boolean;
+  wakeListeningError: string | null;
   voiceQuestion: string | null;
   voiceAnswer: AiAnswer | null;
   voiceAnswerLoading: boolean;
@@ -28,7 +28,8 @@ interface CollapsedIslandProps {
 
 export function CollapsedIsland({
   onExpand,
-  onVoiceQuery,
+  wakeListening,
+  wakeListeningError,
   voiceQuestion,
   voiceAnswer,
   voiceAnswerLoading,
@@ -42,8 +43,6 @@ export function CollapsedIsland({
   storageScanNotice,
   onOpenStorage,
 }: CollapsedIslandProps) {
-  const [micPulse, setMicPulse] = useState(false);
-  const [micError, setMicError] = useState<string | null>(null);
   const [speechState, setSpeechState] = useState<TtsState>(() => ttsService.getState());
   const hasVoiceAnswer = voiceQuestion !== null;
   const isSpeaking = speechState.isSpeaking;
@@ -52,34 +51,6 @@ export function CollapsedIsland({
   const showStorageStatus = isStorageScanning || storageScanNotice !== null;
 
   useEffect(() => ttsService.onStateChange(setSpeechState), []);
-
-  const handleMicClick = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (micPulse) {
-      voiceService.stopListening();
-      setMicPulse(false);
-      return;
-    }
-
-    setMicError(null);
-    setMicPulse(true);
-    const started = await voiceService.startListening(
-      (transcript) => {
-        setMicPulse(false);
-        onVoiceQuery(transcript);
-      },
-      (error) => {
-        setMicError(error);
-        if (error.startsWith("Automatic silence detection is unavailable") || error.startsWith("Automatic stop unavailable:")) {
-          return;
-        }
-        setMicPulse(false);
-      },
-      () => setMicPulse(false),
-      { autoStopAfterSilenceMs: 1800 },
-    );
-    if (!started) setMicPulse(false);
-  };
 
   return (
     <div className="relative flex w-[280px] justify-center items-center">
@@ -125,7 +96,7 @@ export function CollapsedIsland({
               aria-hidden
             >
               <VoiceWaveform
-                state={micPulse ? "listening" : isSpeaking ? "speaking" : "idle"}
+                state={wakeListening ? "listening" : isSpeaking ? "speaking" : "idle"}
                 bars={compactWaveform ? 18 : 24}
                 height={compactWaveform ? 14 : 18}
                 className="items-center justify-center gap-[1.5px]"
@@ -164,23 +135,20 @@ export function CollapsedIsland({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={handleMicClick}
-                    className={`rounded-full transition-all duration-200 ${
-                      micPulse
-                        ? "bg-secondary text-secondary-foreground ring-1 ring-ring"
-                        : "text-muted-foreground hover:text-foreground hover:bg-accent"
+                  <span
+                    aria-label={wakeListening ? "Listening for Orbit" : "Wake-word listening paused"}
+                    className={`flex h-6 w-6 items-center justify-center rounded-full ${
+                      wakeListening ? "text-primary" : "text-muted-foreground"
                     }`}
                   />
                 }
               >
-                <Mic className={`w-3.5 h-3.5 ${micPulse ? "orbit-accent-icon" : ""}`} />
+                <Mic className="h-3.5 w-3.5" />
               </TooltipTrigger>
               <TooltipContent side="bottom" sideOffset={6}>
-                <span>{micError || (micPulse ? "Listening... pause to ask Orbit" : "Ask Orbit by voice")}</span>
+                <span>
+                  {wakeListeningError || (wakeListening ? "Listening for “Orbit”..." : "Wake-word listening paused")}
+                </span>
               </TooltipContent>
             </Tooltip>
 
