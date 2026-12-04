@@ -10,7 +10,16 @@ import { useDesktopStatus } from "./hooks/useDesktopStatus";
 import { usePreferences } from "./hooks/usePreferences";
 import { tauriBridge, isTauriEnvironment } from "./services/tauriBridge";
 import { dbService, type AiAnswer } from "./services/dbService";
+import {
+  warmupWarmFriendlyVoice,
+  WARM_FRIENDLY_VOICE_URI,
+} from "./services/customVoiceService";
 import { runApprovedDesktopCommand } from "./services/desktopVoiceCommands";
+import {
+  DEFAULT_GREETING_SCRIPTS,
+  getGreetingPeriod,
+  getGreetingScripts,
+} from "./services/greetingSettings";
 import { voiceService } from "./services/voiceService";
 import { storageService, type StorageScanReport } from "./services/storageService";
 import { ttsService } from "./services/ttsService";
@@ -67,6 +76,7 @@ export function App() {
   const [newsRefreshVersion, setNewsRefreshVersion] = useState(0);
   const [automaticNewsSyncError, setAutomaticNewsSyncError] = useState<string | null>(null);
   const startupModeApplied = useRef(false);
+  const startupVoiceWarmup = useRef<Promise<void> | null>(null);
   const voiceAnswerRequestId = useRef(0);
   const wakeCommandPending = useRef(false);
   const wakeCommandTimeout = useRef<number | null>(null);
@@ -81,14 +91,36 @@ export function App() {
     await tauriBridge.setIslandGeometry(newMode);
   }, []);
 
+  const speakStartupGreeting = useCallback(() => {
+    const period = getGreetingPeriod();
+    const script = getGreetingScripts()[period].trim();
+    const greetingText = script || DEFAULT_GREETING_SCRIPTS[period];
+    if (startupVoiceWarmup.current) {
+      void startupVoiceWarmup.current.then(() => ttsService.speak(greetingText));
+    } else {
+      ttsService.speak(greetingText);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isTauriEnvironment() || ttsService.getVoice() !== WARM_FRIENDLY_VOICE_URI) return;
+    startupVoiceWarmup.current = warmupWarmFriendlyVoice().catch((error: unknown) => {
+      console.warn("[TTS] Could not warm up the startup voice:", error);
+    });
+  }, []);
+
   // Apply the saved startup mode once preferences have loaded.
   useEffect(() => {
     if (preferencesLoading || startupModeApplied.current) return;
     startupModeApplied.current = true;
     void transitionTo(preferences.default_island_mode);
-  }, [preferencesLoading, preferences.default_island_mode, transitionTo]);
+    speakStartupGreeting();
+  }, [preferencesLoading, preferences.default_island_mode, speakStartupGreeting, transitionTo]);
 
-  useEffect(() => ttsService.onStateChange(({ isSpeaking }) => setAssistantSpeaking(isSpeaking)), []);
+  useEffect(() => ttsService.onStateChange(({ isSpeaking, error }) => {
+    setAssistantSpeaking(isSpeaking);
+    setVoiceAnswerError(error);
+  }), []);
 
   const handleExpand = () => {
     setOpenStorageOnExpand(false);
@@ -338,7 +370,8 @@ export function App() {
     let unlistenSettings: (() => void) | undefined;
     Promise.all([
       listen<string>("open-island", (event) => {
-        transitionTo(event.payload === "expanded" ? "expanded" : "collapsed");
+        void transitionTo(event.payload === "expanded" ? "expanded" : "collapsed")
+          .then(() => speakStartupGreeting());
       }),
       listen("open-settings", () => {
         transitionTo("settings");
@@ -351,7 +384,7 @@ export function App() {
       unlisten?.();
       unlistenSettings?.();
     };
-  }, [transitionTo]);
+  }, [speakStartupGreeting, transitionTo]);
 
   // Global Keyboard Handlers (Escape collapses or returns to island)
   useEffect(() => {

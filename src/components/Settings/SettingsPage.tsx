@@ -49,6 +49,24 @@ import {
 } from "../../services/dbService";
 import { voiceService } from "../../services/voiceService";
 import { ttsService } from "../../services/ttsService";
+import {
+  formatGreetingPeriod,
+  getGreetingScripts,
+  saveGreetingScripts,
+  type GreetingPeriod,
+  type GreetingScripts,
+} from "../../services/greetingSettings";
+import {
+  addCustomVoice,
+  ensureBundledCustomVoices,
+  getCustomVoiceEngineStatus,
+  getWarmFriendlyVoiceStatus,
+  installCustomVoiceEngine,
+  installWarmFriendlyVoice,
+  removeCustomVoice,
+  type CustomVoiceProfile,
+  WARM_FRIENDLY_VOICE_URI,
+} from "../../services/customVoiceService";
 import type {
   SystemInfo,
   AppStatus,
@@ -180,11 +198,21 @@ export function SettingsPage({
   const [isListeningTest, setIsListeningTest] = useState(false);
   const [voiceTestTranscript, setVoiceTestTranscript] = useState("");
   const [voiceTestError, setVoiceTestError] = useState<string | null>(null);
-  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>("");
+  const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>(() => ttsService.getVoice() ?? "");
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [autoSpeakEnabled, setAutoSpeakEnabled] = useState<boolean>(false);
   const [isTestingVoice, setIsTestingVoice] = useState(false);
+  const [greetingScripts, setGreetingScripts] = useState<GreetingScripts>(getGreetingScripts);
+  const [customVoices, setCustomVoices] = useState<CustomVoiceProfile[]>([]);
+  const [voiceEngineInstalled, setVoiceEngineInstalled] = useState(false);
+  const [isInstallingVoiceEngine, setIsInstallingVoiceEngine] = useState(false);
+  const [warmFriendlyVoiceInstalled, setWarmFriendlyVoiceInstalled] = useState(false);
+  const [isInstallingWarmFriendlyVoice, setIsInstallingWarmFriendlyVoice] = useState(false);
+  const [voiceOutputError, setVoiceOutputError] = useState<string | null>(null);
+  const [voiceEngineLicenseAccepted, setVoiceEngineLicenseAccepted] = useState(
+    () => localStorage.getItem("orbit.xtts-license-accepted.v1") === "true",
+  );
+  const customVoiceInputRef = useRef<HTMLInputElement | null>(null);
 
   // ── Finance State ─────────────────────────────────────────────────────────
   const [_financeConfig, setFinanceConfig] = useState<unknown | null>(null);
@@ -352,13 +380,39 @@ export function SettingsPage({
       loadNotificationPreferences();
     } else if (activeTab === "assistant") {
       setVoiceSupported(voiceService.isSupported());
-      const voices = ttsService.getVoices();
-      setAvailableVoices(voices);
-      if (voices.length > 0 && !selectedVoiceUri) {
-        setSelectedVoiceUri(voices[0].voiceURI);
-      }
+      setSpeechRate(ttsService.getRate());
+      void ensureBundledCustomVoices()
+        .then((profiles) => {
+          setCustomVoices(profiles);
+          const currentVoice = ttsService.getVoice();
+          if (currentVoice?.startsWith("custom:") && !profiles.some((profile) => `custom:${profile.id}` === currentVoice)) {
+            const fallbackVoice = warmFriendlyVoiceInstalled ? WARM_FRIENDLY_VOICE_URI : "";
+            setSelectedVoiceUri(fallbackVoice);
+            ttsService.setVoice(fallbackVoice);
+          }
+        })
+        .catch((error: unknown) => {
+          setVoiceOutputError(error instanceof Error ? error.message : "Could not load custom voice profiles.");
+        });
+      void getCustomVoiceEngineStatus()
+        .then(setVoiceEngineInstalled)
+        .catch((error: unknown) => {
+          setVoiceOutputError(error instanceof Error ? error.message : "Could not check the local voice engine.");
+        });
+      void getWarmFriendlyVoiceStatus()
+        .then((installed) => {
+          setWarmFriendlyVoiceInstalled(installed);
+          if (!ttsService.getVoice()?.startsWith("custom:")) {
+            const voice = installed ? WARM_FRIENDLY_VOICE_URI : "";
+            setSelectedVoiceUri(voice);
+            ttsService.setVoice(voice);
+          }
+        })
+        .catch((error: unknown) => {
+          setVoiceOutputError(error instanceof Error ? error.message : "Could not check the Warm Friendly voice.");
+        });
     }
-  }, [activeTab, loadSources, loadMultiAiConfig, loadFinanceConfig, loadNotificationPreferences, loadStorageAndMetrics, selectedVoiceUri]);
+  }, [activeTab, loadSources, loadMultiAiConfig, loadFinanceConfig, loadNotificationPreferences, loadStorageAndMetrics]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
@@ -437,10 +491,99 @@ export function SettingsPage({
     setIsTestingVoice(true);
     ttsService.setVoice(selectedVoiceUri);
     ttsService.setRate(speechRate);
+    setVoiceOutputError(null);
     ttsService.speak(
       "Hello! I am Orbit, your desktop intelligence assistant. Speech synthesis is functioning properly.",
-      () => setIsTestingVoice(false)
+      () => {
+        setIsTestingVoice(false);
+        const error = ttsService.getState().error;
+        if (error) setVoiceOutputError(error);
+      },
     );
+  };
+
+  const handleGreetingScriptChange = (period: GreetingPeriod, text: string) => {
+    const updated = { ...greetingScripts, [period]: text };
+    setGreetingScripts(updated);
+    try {
+      saveGreetingScripts(updated);
+      setVoiceOutputError(null);
+    } catch (error) {
+      setVoiceOutputError(error instanceof Error ? error.message : "Could not save greeting script.");
+    }
+  };
+
+  const handleAddCustomVoice = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setVoiceOutputError(null);
+    try {
+      const profile = await addCustomVoice(file);
+      setCustomVoices((profiles) => [...profiles, profile]);
+    } catch (error) {
+      setVoiceOutputError(error instanceof Error ? error.message : "Could not add the custom voice.");
+    } finally {
+      input.value = "";
+    }
+  };
+
+  const handleDeleteCustomVoice = async (profile: CustomVoiceProfile) => {
+    setVoiceOutputError(null);
+    try {
+      await removeCustomVoice(profile.id);
+      setCustomVoices((profiles) => profiles.filter((item) => item.id !== profile.id));
+      if (selectedVoiceUri === `custom:${profile.id}`) {
+        const fallbackVoice = warmFriendlyVoiceInstalled ? WARM_FRIENDLY_VOICE_URI : "";
+        setSelectedVoiceUri(fallbackVoice);
+        ttsService.setVoice(fallbackVoice);
+      }
+    } catch (error) {
+      setVoiceOutputError(error instanceof Error ? error.message : "Could not remove the custom voice.");
+    }
+  };
+
+  const handleInstallVoiceEngine = async () => {
+    if (!voiceEngineLicenseAccepted || isInstallingVoiceEngine) return;
+    setIsInstallingVoiceEngine(true);
+    setVoiceOutputError(null);
+    try {
+      await installCustomVoiceEngine(true);
+      setVoiceEngineInstalled(true);
+    } catch (error) {
+      setVoiceOutputError(error instanceof Error ? error.message : "Could not install the local voice engine.");
+    } finally {
+      setIsInstallingVoiceEngine(false);
+    }
+  };
+
+  const handleInstallWarmFriendlyVoice = async () => {
+    if (isInstallingWarmFriendlyVoice) return;
+    setIsInstallingWarmFriendlyVoice(true);
+    setVoiceOutputError(null);
+    try {
+      await installWarmFriendlyVoice();
+      setWarmFriendlyVoiceInstalled(true);
+      setSelectedVoiceUri(WARM_FRIENDLY_VOICE_URI);
+      ttsService.setVoice(WARM_FRIENDLY_VOICE_URI);
+    } catch (error) {
+      setVoiceOutputError(error instanceof Error ? error.message : "Could not install the Warm Friendly voice.");
+    } finally {
+      setIsInstallingWarmFriendlyVoice(false);
+    }
+  };
+
+  const handleVoiceEngineLicenseChange = (accepted: boolean) => {
+    setVoiceEngineLicenseAccepted(accepted);
+    try {
+      if (accepted) {
+        localStorage.setItem("orbit.xtts-license-accepted.v1", "true");
+      } else {
+        localStorage.removeItem("orbit.xtts-license-accepted.v1");
+      }
+    } catch (error) {
+      setVoiceOutputError(error instanceof Error ? error.message : "Could not save the model license preference.");
+    }
   };
 
   // Finance Handlers
@@ -1379,13 +1522,12 @@ export function SettingsPage({
                       <span className="text-xs font-semibold text-white">Voice Output (Text-to-Speech)</span>
                     </div>
                     <Badge variant="outline" className="text-[9px] bg-white/[0.04]">
-                      System Synthesizer
+                      Global voice
                     </Badge>
                   </div>
 
-                  {/* System Voice Selection */}
                   <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-neutral-300 block">Available System Voices</label>
+                    <label className="text-[11px] font-medium text-neutral-300 block">Voice used for all Orbit speech</label>
                     <select
                       value={selectedVoiceUri}
                       onChange={(e) => {
@@ -1394,14 +1536,188 @@ export function SettingsPage({
                       }}
                       className="w-full h-8 text-xs bg-black/60 border border-white/[0.08] rounded-xl px-2.5 text-neutral-200 focus:outline-none"
                     >
-                      {availableVoices.map((v) => (
-                        <option key={v.voiceURI} value={v.voiceURI}>
-                          {v.name} ({v.lang})
-                        </option>
-                      ))}
-                      {availableVoices.length === 0 && <option value="">Default Windows System Voice</option>}
+                      {selectedVoiceUri
+                        && selectedVoiceUri !== WARM_FRIENDLY_VOICE_URI
+                        && !selectedVoiceUri.startsWith("custom:")
+                        && <option value={selectedVoiceUri}>Current Windows voice</option>}
+                      {!warmFriendlyVoiceInstalled && (
+                        <option value="">Windows default (until Warm Friendly is installed)</option>
+                      )}
+                      <option value={WARM_FRIENDLY_VOICE_URI} disabled={!warmFriendlyVoiceInstalled}>
+                        Warm Friendly (local AI voice)
+                      </option>
+                      {customVoices.length > 0 && (
+                        <optgroup label="Custom voices">
+                          {customVoices.map((profile) => (
+                            <option
+                              key={profile.id}
+                              value={`custom:${profile.id}`}
+                              disabled={!voiceEngineInstalled}
+                            >
+                              {profile.name}{profile.builtIn ? " (bundled sample)" : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
+
+                  <div className="space-y-2 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-medium text-neutral-200">Warm Friendly voice</span>
+                        <p className="mt-1 text-[9px] leading-relaxed text-neutral-500">
+                          A soft, natural American English assistant voice. Download once; speech is generated locally.
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="shrink-0 text-[9px]">
+                        {warmFriendlyVoiceInstalled ? "Installed" : "Not installed"}
+                      </Badge>
+                    </div>
+                    {!warmFriendlyVoiceInstalled && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => void handleInstallWarmFriendlyVoice()}
+                          disabled={isInstallingWarmFriendlyVoice}
+                          className="h-7 gap-1.5 rounded-xl border-white/[0.08] px-2.5 text-[10px] text-neutral-300"
+                        >
+                          {isInstallingWarmFriendlyVoice
+                            ? <RefreshCw className="h-3 w-3 animate-spin" />
+                            : <Download className="h-3 w-3" />}
+                          {isInstallingWarmFriendlyVoice ? "Installing Warm Friendly voice..." : "Install Warm Friendly voice"}
+                        </Button>
+                        <p className="text-[9px] leading-relaxed text-neutral-500">
+                          Requires Python 3.12. About 330 MiB total, including runtime; model and voice files use about 183 MiB.
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="space-y-2 rounded-xl border border-white/[0.06] bg-black/20 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] font-medium text-neutral-200">Custom voice cloning</span>
+                        <p className="mt-1 text-[9px] leading-relaxed text-neutral-500">
+                          Add a short voice sample; Orbit generates its greetings and replies in that voice.
+                          Samples and generated speech stay on this device.
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="shrink-0 text-[9px]">
+                        {voiceEngineInstalled ? "Engine ready" : "Not installed"}
+                      </Badge>
+                    </div>
+
+                    {!voiceEngineInstalled && (
+                      <>
+                        <label className="flex items-start gap-2 text-[9px] leading-relaxed text-neutral-400">
+                          <input
+                            type="checkbox"
+                            checked={voiceEngineLicenseAccepted}
+                            onChange={(event) => handleVoiceEngineLicenseChange(event.target.checked)}
+                            className="mt-0.5 accent-amber-400"
+                          />
+                          <span>
+                            I agree to the{" "}
+                            <a
+                              href="https://tts-hub.github.io/cpml"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-amber-300 underline"
+                            >
+                              XTTS model license
+                            </a>
+                            . This model is for non-commercial use only.
+                            I will only clone voices I have permission to use.
+                          </span>
+                        </label>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => void handleInstallVoiceEngine()}
+                          disabled={!voiceEngineLicenseAccepted || isInstallingVoiceEngine}
+                          className="h-7 gap-1.5 rounded-xl border-white/[0.08] px-2.5 text-[10px] text-neutral-300"
+                        >
+                          {isInstallingVoiceEngine ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                          {isInstallingVoiceEngine ? "Installing runtime and model..." : "Install local voice engine"}
+                        </Button>
+                        <p className="text-[9px] leading-relaxed text-neutral-500">
+                          Requires Python 3.12. First setup downloads several GB, including the XTTS model.
+                          Keep Orbit open until it finishes.
+                        </p>
+                      </>
+                    )}
+
+                    <input
+                      ref={customVoiceInputRef}
+                      type="file"
+                      accept=".wav,.mp3,.m4a,.ogg,.flac,audio/*"
+                      onChange={(event) => void handleAddCustomVoice(event)}
+                      className="hidden"
+                      aria-label="Choose a custom voice sample"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => customVoiceInputRef.current?.click()}
+                      className="h-7 gap-1.5 rounded-xl border-white/[0.08] px-2.5 text-[10px] text-neutral-300"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Add voice sample
+                    </Button>
+
+                    {customVoices.map((profile) => (
+                      <div key={profile.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/30 px-2 py-1.5">
+                        <span className="min-w-0 truncate text-[10px] text-neutral-300">
+                          {profile.name}{profile.builtIn ? " (bundled)" : ""}
+                        </span>
+                        {!profile.builtIn && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => void handleDeleteCustomVoice(profile)}
+                            className="h-6 w-6 text-neutral-500 hover:text-rose-300"
+                            aria-label={`Remove ${profile.name}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-3 border-t border-white/[0.06] pt-3">
+                    <div>
+                      <span className="text-xs font-semibold text-white">Time-Based Startup Greetings</span>
+                      <p className="mt-1 text-[10px] leading-relaxed text-neutral-400">
+                        Orbit speaks the matching greeting each time it opens, using the voice selected above.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                      {(["morning", "afternoon", "evening"] as const).map((period) => (
+                        <div key={period} className="space-y-1.5">
+                          <label className="block text-[10px] font-medium text-neutral-300">
+                            {formatGreetingPeriod(period)} script
+                          </label>
+                          <textarea
+                            value={greetingScripts[period]}
+                            maxLength={300}
+                            onChange={(event) => handleGreetingScriptChange(period, event.target.value)}
+                            className="min-h-20 w-full resize-y rounded-xl border border-white/[0.08] bg-black/40 p-2 text-[10px] leading-relaxed text-neutral-200 focus:outline-none focus:ring-1 focus:ring-amber-400/40"
+                            aria-label={`${formatGreetingPeriod(period)} greeting script`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {voiceOutputError && <p className="text-[10px] text-rose-400">{voiceOutputError}</p>}
 
                   {/* Speech Rate Slider */}
                   <div className="space-y-1">

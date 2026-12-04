@@ -27,6 +27,12 @@ use commands::system::{
     update_global_shortcut,
 };
 use commands::storage::{get_drive_usage, scan_c_drive};
+use commands::voice::{
+    custom_voice_engine_status, delete_custom_voice_sample, install_custom_voice_engine,
+    install_kokoro_voice_engine, kokoro_voice_engine_status, save_custom_voice_sample,
+    synthesize_custom_voice, synthesize_kokoro_voice, warmup_kokoro_voice_engine,
+    VoiceEngineState,
+};
 use db::connection::init_db;
 use std::str::FromStr;
 use tauri::{
@@ -92,6 +98,7 @@ pub fn run() {
                     panic!("Database initialisation failed: {e}");
                 });
             app.manage(db_state);
+            app.manage(VoiceEngineState::default());
 
             // ── 2. Load user preferences from JSON (existing persistence) ─────
             let prefs = load_preferences_internal(app.handle());
@@ -217,6 +224,15 @@ pub fn run() {
         // ── IPC commands ──────────────────────────────────────────────────────
         .invoke_handler(tauri::generate_handler![
             // System / window commands (existing)
+            custom_voice_engine_status,
+            install_custom_voice_engine,
+            kokoro_voice_engine_status,
+            install_kokoro_voice_engine,
+            warmup_kokoro_voice_engine,
+            save_custom_voice_sample,
+            delete_custom_voice_sample,
+            synthesize_custom_voice,
+            synthesize_kokoro_voice,
             get_system_info,
             get_app_status,
             ping,
