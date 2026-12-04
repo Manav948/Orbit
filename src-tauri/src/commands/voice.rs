@@ -85,7 +85,17 @@ fn kokoro_python_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+fn hide_console_window(command: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+}
+
 fn run_process(command: &mut Command, action: &str) -> Result<(), String> {
+    hide_console_window(command);
     let output = command
         .output()
         .map_err(|error| format!("{action} failed to start: {error}"))?;
@@ -121,7 +131,10 @@ fn find_python_312() -> Result<(String, Vec<String>), String> {
         ("python", Vec::new()),
     ];
     for (program, prefix) in candidates {
-        let output = match Command::new(program).args(&prefix).arg("--version").output() {
+        let mut command = Command::new(program);
+        command.args(&prefix).arg("--version");
+        hide_console_window(&mut command);
+        let output = match command.output() {
             Ok(output) if output.status.success() => output,
             _ => continue,
         };
@@ -248,14 +261,17 @@ fn ensure_worker<'a>(
     fs::create_dir_all(&cache_dir)
         .map_err(|error| format!("Could not create the local model cache: {error}"))?;
 
-    let mut child = Command::new(python)
+    let mut child_command = Command::new(python);
+    child_command
         .arg(worker_path)
         .env("COQUI_TOS_AGREED", "1")
         .env("TTS_HOME", &cache_dir)
         .env("HF_HOME", cache_dir.join("huggingface"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    hide_console_window(&mut child_command);
+    let mut child = child_command
         .spawn()
         .map_err(|error| format!("Could not start the local XTTS engine: {error}"))?;
     let stdin = child.stdin.take().ok_or_else(|| {
@@ -326,13 +342,16 @@ fn ensure_kokoro_worker<'a>(
     let worker_path = root.join("kokoro_worker.py");
     fs::write(&worker_path, KOKORO_WORKER_SOURCE)
         .map_err(|error| format!("Could not prepare the Warm Friendly voice worker: {error}"))?;
-    let mut child = Command::new(python)
+    let mut child_command = Command::new(python);
+    child_command
         .arg(worker_path)
         .arg(model_path)
         .arg(voices_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    hide_console_window(&mut child_command);
+    let mut child = child_command
         .spawn()
         .map_err(|error| format!("Could not start the Warm Friendly voice engine: {error}"))?;
     let stdin = child.stdin.take().ok_or_else(|| {
@@ -389,37 +408,49 @@ fn profile_sample_path(app: &AppHandle, profile_id: &str) -> Result<PathBuf, Str
 }
 
 #[tauri::command]
-pub fn custom_voice_engine_status(app: AppHandle) -> Result<VoiceEngineStatus, String> {
-    let python = python_path(&app)?;
-    if !python.is_file() {
-        return Ok(VoiceEngineStatus { installed: false });
-    }
-    let output = Command::new(python)
-        .args(["-m", "pip", "show", "coqui-tts"])
-        .output()
-        .map_err(|error| format!("Could not check the local voice engine: {error}"))?;
-    Ok(VoiceEngineStatus {
-        installed: output.status.success(),
+pub async fn custom_voice_engine_status(app: AppHandle) -> Result<VoiceEngineStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let python = python_path(&app)?;
+        if !python.is_file() {
+            return Ok(VoiceEngineStatus { installed: false });
+        }
+        let mut command = Command::new(python);
+        command.args(["-m", "pip", "show", "coqui-tts"]);
+        hide_console_window(&mut command);
+        let output = command
+            .output()
+            .map_err(|error| format!("Could not check the local voice engine: {error}"))?;
+        Ok(VoiceEngineStatus {
+            installed: output.status.success(),
+        })
     })
+    .await
+    .map_err(|error| format!("Could not check the local voice engine: {error}"))?
 }
 
 #[tauri::command]
-pub fn kokoro_voice_engine_status(app: AppHandle) -> Result<VoiceEngineStatus, String> {
-    let root = kokoro_root(&app)?;
-    let python = kokoro_python_path(&app)?;
-    if !python.is_file()
-        || !root.join(KOKORO_MODEL_FILE).is_file()
-        || !root.join(KOKORO_VOICE_FILE).is_file()
-    {
-        return Ok(VoiceEngineStatus { installed: false });
-    }
-    let output = Command::new(python)
-        .args(["-m", "pip", "show", "kokoro-onnx"])
-        .output()
-        .map_err(|error| format!("Could not check the Warm Friendly voice: {error}"))?;
-    Ok(VoiceEngineStatus {
-        installed: output.status.success(),
+pub async fn kokoro_voice_engine_status(app: AppHandle) -> Result<VoiceEngineStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = kokoro_root(&app)?;
+        let python = kokoro_python_path(&app)?;
+        if !python.is_file()
+            || !root.join(KOKORO_MODEL_FILE).is_file()
+            || !root.join(KOKORO_VOICE_FILE).is_file()
+        {
+            return Ok(VoiceEngineStatus { installed: false });
+        }
+        let mut command = Command::new(python);
+        command.args(["-m", "pip", "show", "kokoro-onnx"]);
+        hide_console_window(&mut command);
+        let output = command
+            .output()
+            .map_err(|error| format!("Could not check the Warm Friendly voice: {error}"))?;
+        Ok(VoiceEngineStatus {
+            installed: output.status.success(),
+        })
     })
+    .await
+    .map_err(|error| format!("Could not check the Warm Friendly voice: {error}"))?
 }
 
 #[tauri::command]
