@@ -22,9 +22,11 @@ use commands::db_commands::{
 use commands::system::{
     get_app_status, get_preferences, get_system_info, get_window_geometry, hide_window,
     is_shortcut_registered, load_preferences_internal, ping, position_window_top_center,
-    launch_chrome, launch_chrome_profile, list_chrome_profiles, register_shortcut,
+    launch_chrome, launch_chrome_profile, launch_chrome_to_url, list_chrome_profiles,
+    register_shortcut,
     save_preferences, set_island_geometry,
-    set_launch_at_startup, show_window, system_get_process_metrics, take_vscode_diagnostic,
+    run_desktop_action, set_launch_at_startup, show_window, system_get_process_metrics,
+    take_vscode_diagnostic,
     update_global_shortcut,
 };
 use commands::storage::{get_drive_usage, scan_c_drive};
@@ -73,6 +75,7 @@ fn toggle_window(app: &tauri::AppHandle) {
         let is_focused = window.is_focused().unwrap_or(false);
 
         if is_visible && is_focused {
+            let _ = window.emit("close-island", ());
             let _ = window.hide();
         } else {
             open_island(app);
@@ -248,8 +251,10 @@ pub fn run() {
             take_vscode_diagnostic,
             set_launch_at_startup,
             launch_chrome,
+            launch_chrome_to_url,
             list_chrome_profiles,
             launch_chrome_profile,
+            run_desktop_action,
             update_global_shortcut,
             // Database commands (existing & news engine)
             db_get_setting,

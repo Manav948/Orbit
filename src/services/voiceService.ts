@@ -21,6 +21,7 @@ export interface VoiceRecognitionOptions {
   initialSpeechTimeoutMs?: number;
   maxRecordingMs?: number;
   discardIfNoSpeech?: boolean;
+  keepStream?: boolean;
   isCancelled?: () => boolean;
 }
 
@@ -112,9 +113,16 @@ class VoiceRecognitionService {
     this.audioChunks = [];
     this.speechDetected = false;
     this.discardIfNoSpeech = options.discardIfNoSpeech ?? false;
+    let endNotified = false;
+    const notifyEnd = () => {
+      if (endNotified) return;
+      endNotified = true;
+      this.onEndCallback?.();
+    };
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const existingStream = this.mediaStream;
+      const stream = existingStream ?? await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -123,7 +131,7 @@ class VoiceRecognitionService {
       });
 
       if (options.isCancelled?.()) {
-        stream.getTracks().forEach((track) => track.stop());
+        if (!existingStream) stream.getTracks().forEach((track) => track.stop());
         return false;
       }
 
@@ -150,12 +158,13 @@ class VoiceRecognitionService {
 
       recorder.onstop = async () => {
         this.isListening = false;
-        this.cleanupStream();
+        this.stopSilenceMonitor();
+        if (!options.keepStream) this.cleanupStream();
 
         if (this.audioChunks.length === 0 || (this.discardIfNoSpeech && !this.speechDetected)) {
           this.audioChunks = [];
           this.discardIfNoSpeech = false;
-          if (this.onEndCallback) this.onEndCallback();
+          notifyEnd();
           this.notify(null);
           return;
         }
@@ -184,19 +193,19 @@ class VoiceRecognitionService {
           this.audioChunks = [];
           this.discardIfNoSpeech = false;
           this.speechDetected = false;
-          if (this.onEndCallback) {
-            this.onEndCallback();
-          }
+          notifyEnd();
           this.notify(null);
         }
       };
 
       recorder.onerror = () => {
         this.isListening = false;
-        this.cleanupStream();
+        this.stopSilenceMonitor();
+        if (!options.keepStream) this.cleanupStream();
         const msg = "Audio recording error.";
         if (this.onErrorCallback) this.onErrorCallback(msg);
         this.notify(msg);
+        notifyEnd();
       };
 
       recorder.start(250); // collect in 250ms chunks
@@ -257,7 +266,17 @@ class VoiceRecognitionService {
   ): () => void {
     let stopped = false;
     let restartTimer: number | null = null;
+    let restartAfterError = false;
     const sessionId = ++this.wakeSessionId;
+
+    const scheduleRestart = (delayMs: number) => {
+      if (stopped || sessionId !== this.wakeSessionId) return;
+      if (restartTimer !== null) window.clearTimeout(restartTimer);
+      restartTimer = window.setTimeout(() => {
+        restartTimer = null;
+        void listen();
+      }, delayMs);
+    };
 
     const stop = () => {
       if (stopped) return;
@@ -271,12 +290,17 @@ class VoiceRecognitionService {
         if (!this.speechDetected) this.discardIfNoSpeech = true;
         this.stopListening();
       }
+      this.cleanupStream();
     };
 
     const reportError = (error: string) => {
       if (stopped) return;
-      stop();
       onError(error);
+      if (/access denied|no microphone hardware|not supported|unavailable in this runtime/i.test(error)) {
+        stop();
+        return;
+      }
+      restartAfterError = true;
     };
 
     const listen = async () => {
@@ -287,13 +311,16 @@ class VoiceRecognitionService {
         },
         reportError,
         () => {
-          if (!stopped) restartTimer = window.setTimeout(() => void listen(), 350);
+          const delay = restartAfterError ? 1200 : 350;
+          restartAfterError = false;
+          scheduleRestart(delay);
         },
         {
           autoStopAfterSilenceMs: 1200,
           initialSpeechTimeoutMs: 1200,
           maxRecordingMs: 8000,
           discardIfNoSpeech: true,
+          keepStream: true,
           isCancelled: () => stopped || sessionId !== this.wakeSessionId,
         },
       );
@@ -302,7 +329,8 @@ class VoiceRecognitionService {
         if (!this.speechDetected) this.discardIfNoSpeech = true;
         this.stopListening();
       } else if (!started && !stopped) {
-        reportError("Could not start wake-word listening.");
+        if (!restartAfterError) reportError("Could not start wake-word listening.");
+        scheduleRestart(1200);
       }
     };
 

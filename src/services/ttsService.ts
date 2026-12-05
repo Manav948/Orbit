@@ -19,6 +19,89 @@ export interface TtsState {
 
 const VOICE_URI_STORAGE_KEY = "orbit.tts.voice-uri.v1";
 const SPEECH_RATE_STORAGE_KEY = "orbit.tts.speech-rate.v1";
+const SPEECH_CACHE_DATABASE = "orbit-speech-cache";
+const SPEECH_CACHE_STORE = "audio";
+const STARTUP_GREETING_CACHE_KEY = "startup-greeting";
+
+type StoredSpeechAudio = { signature: string; audio: ArrayBuffer };
+
+function speechText(text: string): string {
+  return text
+    .replace(/[*_#`~[\]]/g, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/\n+/g, ". ")
+    .trim();
+}
+
+function speechCacheSignature(text: string, rate: number): string {
+  return `${WARM_FRIENDLY_VOICE_URI}\n${rate}\n${text}`;
+}
+
+function openSpeechCache(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(SPEECH_CACHE_DATABASE, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(SPEECH_CACHE_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Could not open the speech cache."));
+  });
+}
+
+async function loadStartupGreeting(signature: string): Promise<Uint8Array | null> {
+  if (typeof indexedDB === "undefined") return null;
+  const database = await openSpeechCache();
+  return new Promise((resolve, reject) => {
+    const request = database
+      .transaction(SPEECH_CACHE_STORE, "readonly")
+      .objectStore(SPEECH_CACHE_STORE)
+      .get(STARTUP_GREETING_CACHE_KEY);
+    request.onsuccess = () => {
+      const value: unknown = request.result;
+      database.close();
+      if (
+        typeof value === "object"
+        && value !== null
+        && "signature" in value
+        && value.signature === signature
+        && "audio" in value
+        && value.audio instanceof ArrayBuffer
+      ) {
+        resolve(new Uint8Array(value.audio));
+      } else {
+        resolve(null);
+      }
+    };
+    request.onerror = () => {
+      database.close();
+      reject(request.error ?? new Error("Could not read the speech cache."));
+    };
+  });
+}
+
+async function saveStartupGreeting(signature: string, audio: Uint8Array): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  const database = await openSpeechCache();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(SPEECH_CACHE_STORE, "readwrite");
+    transaction.objectStore(SPEECH_CACHE_STORE).put(
+      { signature, audio: audio.slice().buffer } satisfies StoredSpeechAudio,
+      STARTUP_GREETING_CACHE_KEY,
+    );
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error ?? new Error("Could not save the speech cache."));
+    };
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error ?? new Error("Speech cache saving was aborted."));
+    };
+  });
+}
 
 class TextToSpeechService {
   private synth: SpeechSynthesis | null = null;
@@ -35,6 +118,8 @@ class TextToSpeechService {
   private customPaused = false;
   private customGeneration = 0;
   private lastError: string | null = null;
+  private preparedWarmFriendlyAudio: { signature: string; bytes: Uint8Array } | null = null;
+  private preparingWarmFriendlyAudio: { signature: string; promise: Promise<void> } | null = null;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -112,6 +197,55 @@ class TextToSpeechService {
     return this.autoSpeakEnabled;
   }
 
+  public async prepareWarmFriendlyVoice(text: string): Promise<void> {
+    if (this.selectedVoiceUri !== WARM_FRIENDLY_VOICE_URI) return;
+    const cleanText = speechText(text);
+    if (!cleanText) return;
+
+    const rate = this.speechRate;
+    const signature = speechCacheSignature(cleanText, rate);
+    if (this.preparedWarmFriendlyAudio?.signature === signature) return;
+    if (this.preparingWarmFriendlyAudio?.signature === signature) {
+      await this.preparingWarmFriendlyAudio.promise;
+      return;
+    }
+
+    const promise = (async () => {
+      try {
+        const cachedAudio = await loadStartupGreeting(signature);
+        if (cachedAudio) {
+          this.preparedWarmFriendlyAudio = { signature, bytes: cachedAudio };
+          return;
+        }
+      } catch (error) {
+        console.warn("[TTS] Could not read the prepared greeting cache:", error);
+      }
+
+      let bytes: Uint8Array;
+      try {
+        bytes = await synthesizeWarmFriendlyVoice(cleanText, rate);
+      } catch (error) {
+        this.lastError = error instanceof Error
+          ? error.message
+          : "Warm Friendly voice synthesis failed.";
+        this.notify();
+        throw error;
+      }
+      this.preparedWarmFriendlyAudio = { signature, bytes };
+      void saveStartupGreeting(signature, bytes).catch((error: unknown) => {
+        console.warn("[TTS] Could not save the prepared greeting cache:", error);
+      });
+    })();
+    this.preparingWarmFriendlyAudio = { signature, promise };
+    try {
+      await promise;
+    } finally {
+      if (this.preparingWarmFriendlyAudio?.promise === promise) {
+        this.preparingWarmFriendlyAudio = null;
+      }
+    }
+  }
+
   public getState(): TtsState {
     return {
       isSpeaking: this.customSpeaking || !!(this.synth && this.synth.speaking && !this.synth.paused),
@@ -140,12 +274,7 @@ class TextToSpeechService {
    * Speak clean plain text (markdown symbols stripped for natural voice readout).
    */
   public speak(text: string, onEnd?: () => void): boolean {
-    // Clean markdown formatting (e.g. **, #, urls, bullet dashes) for pleasant auditory experience
-    const cleanText = text
-      .replace(/[*_#`~[\]]/g, "")
-      .replace(/https?:\/\/\S+/g, "")
-      .replace(/\n+/g, ". ")
-      .trim();
+    const cleanText = speechText(text);
 
     if (!cleanText) return false;
 
@@ -239,7 +368,10 @@ class TextToSpeechService {
     onEnd?: () => void,
   ): Promise<void> {
     try {
-      const bytes = await synthesizeWarmFriendlyVoice(text, this.speechRate);
+      const signature = speechCacheSignature(text, this.speechRate);
+      const bytes = this.preparedWarmFriendlyAudio?.signature === signature
+        ? this.preparedWarmFriendlyAudio.bytes
+        : await synthesizeWarmFriendlyVoice(text, this.speechRate);
       await this.playGeneratedAudio(bytes, generation, onEnd);
     } catch (error) {
       if (generation !== this.customGeneration) return;

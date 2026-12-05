@@ -14,6 +14,11 @@ export interface ChromeProfile {
   name: string;
 }
 
+export interface DesktopActionResult {
+  message: string;
+  matches: string[];
+}
+
 /**
  * Checks whether the application is running inside a Tauri window runtime.
  */
@@ -293,6 +298,16 @@ export const tauriBridge = {
     }
   },
 
+  async launchChromeToUrl(url: string): Promise<boolean> {
+    if (!isTauriEnvironment()) return false;
+
+    try {
+      return await invoke<boolean>("launch_chrome_to_url", { url });
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
   async listChromeProfiles(): Promise<ChromeProfile[]> {
     if (!isTauriEnvironment()) return [];
 
@@ -308,6 +323,18 @@ export const tauriBridge = {
 
     try {
       return await invoke<boolean>("launch_chrome_profile", { profileDirectory });
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
+  async runDesktopAction(action: string, value?: string): Promise<DesktopActionResult> {
+    if (!isTauriEnvironment()) {
+      return { message: "Desktop controls are available in the installed Orbit app.", matches: [] };
+    }
+
+    try {
+      return await invoke<DesktopActionResult>("run_desktop_action", { action, value });
     } catch (err) {
       throw normalizeError(err);
     }

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{LogicalPosition, LogicalSize, Manager, Position, Size};
+use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Position, Size};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,11 +61,11 @@ pub struct UserPreferences {
     pub close_behavior: String, // "tray" | "minimize" | "exit"
     pub auto_check_updates: bool,
 
-    pub theme: String, // "dark" | "light" | "system"
+    pub theme: String,        // "dark" | "light" | "system"
     pub accent_color: String, // "neutral" | "amber" | "cyber" | "emerald" | "violet"
-    pub island_scale: u32, // 80 to 120
+    pub island_scale: u32,    // 80 to 120
     pub enable_animations: bool,
-    pub glass_blur: String, // "light" | "medium" | "strong"
+    pub glass_blur: String,          // "light" | "medium" | "strong"
     pub default_island_mode: String, // "collapsed" | "expanded"
 
     pub global_shortcut: String, // "Alt+Space"
@@ -127,7 +127,10 @@ pub fn load_preferences_internal(app: &tauri::AppHandle) -> UserPreferences {
     }
 }
 
-pub fn save_preferences_internal(app: &tauri::AppHandle, prefs: &UserPreferences) -> Result<(), String> {
+pub fn save_preferences_internal(
+    app: &tauri::AppHandle,
+    prefs: &UserPreferences,
+) -> Result<(), String> {
     let path = get_preferences_path(app)?;
     let json = serde_json::to_string_pretty(prefs).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| format!("Failed to write preferences: {}", e))?;
@@ -206,7 +209,10 @@ pub fn take_vscode_diagnostic(
             !matches!(diagnostic.severity.as_str(), "error" | "warning")
                 || diagnostic.message.trim().is_empty()
                 || diagnostic.message.len() > 200
-                || diagnostic.code.as_ref().is_some_and(|code| code.len() > 100)
+                || diagnostic
+                    .code
+                    .as_ref()
+                    .is_some_and(|code| code.len() > 100)
         })
     {
         return Err("VS Code diagnostic context failed validation.".to_string());
@@ -286,6 +292,45 @@ pub fn launch_chrome() -> Result<bool, String> {
                 std::process::Command::new(&path)
                     .spawn()
                     .map_err(|e| format!("Failed to launch Chrome at {}: {e}", path.display()))?;
+                return Ok(true);
+            }
+        }
+    }
+
+    Ok(false)
+}
+
+#[tauri::command]
+pub fn launch_chrome_to_url(url: String) -> Result<bool, String> {
+    if url.len() > 2048 {
+        return Err("Only secure website addresses can be opened in Chrome.".to_string());
+    }
+    let parsed =
+        url::Url::parse(&url).map_err(|error| format!("Invalid website address: {error}"))?;
+    if parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("Only secure website addresses can be opened in Chrome.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        for variable in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
+            let Some(root) = std::env::var_os(variable) else {
+                continue;
+            };
+            let path = PathBuf::from(root)
+                .join("Google")
+                .join("Chrome")
+                .join("Application")
+                .join("chrome.exe");
+            if path.is_file() {
+                std::process::Command::new(&path)
+                    .arg(&url)
+                    .spawn()
+                    .map_err(|error| format!("Failed to open the website in Chrome: {error}"))?;
                 return Ok(true);
             }
         }
@@ -384,6 +429,486 @@ pub fn launch_chrome_profile(profile_directory: String) -> Result<bool, String> 
     Ok(false)
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopActionResult {
+    pub message: String,
+    pub matches: Vec<String>,
+}
+
+fn user_search_roots() -> Vec<PathBuf> {
+    let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
+        return Vec::new();
+    };
+
+    [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Pictures",
+        "Music",
+        "Videos",
+    ]
+    .into_iter()
+    .map(|folder| profile.join(folder))
+    .filter(|path| path.is_dir())
+    .collect()
+}
+
+fn search_user_files(query: &str) -> Result<(Vec<String>, bool), String> {
+    let query = query.trim();
+    if !(2..=80).contains(&query.chars().count()) {
+        return Err("Please use a search term between 2 and 80 characters.".to_string());
+    }
+
+    let query = query.to_lowercase();
+    let mut pending = user_search_roots()
+        .into_iter()
+        .map(|path| (path, 0usize))
+        .collect::<Vec<_>>();
+    let mut scanned = 0usize;
+    let mut matches = Vec::new();
+    let mut incomplete = false;
+
+    while let Some((directory, depth)) = pending.pop() {
+        let entries = match fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(_) => {
+                incomplete = true;
+                continue;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => {
+                    incomplete = true;
+                    continue;
+                }
+            };
+            scanned += 1;
+            if scanned > 10_000 {
+                incomplete = true;
+                break;
+            }
+
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() && !file_type.is_symlink() && depth < 5 {
+                pending.push((path.clone(), depth + 1));
+            }
+            if (file_type.is_file() || file_type.is_dir())
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .contains(&query)
+            {
+                matches.push(path.to_string_lossy().into_owned());
+                if matches.len() >= 100 {
+                    break;
+                }
+            }
+        }
+        if scanned > 10_000 || matches.len() >= 100 {
+            break;
+        }
+    }
+
+    matches.sort_by_key(|path| path.to_lowercase());
+    matches.truncate(8);
+    Ok((matches, incomplete))
+}
+
+fn open_user_search_result(path: &str) -> Result<(), String> {
+    if path.len() > 32_768 {
+        return Err("That search result path is too long to open.".to_string());
+    }
+    let requested = PathBuf::from(path)
+        .canonicalize()
+        .map_err(|error| format!("Could not open that search result: {error}"))?;
+    let allowed = user_search_roots()
+        .into_iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .any(|root| requested.starts_with(root));
+    if !allowed || !requested.is_file() && !requested.is_dir() {
+        return Err("That search result is outside the supported user folders.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(&requested)
+            .spawn()
+            .map_err(|error| format!("Failed to open search result: {error}"))?;
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    Err("Opening desktop search results is supported only on Windows.".to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn send_virtual_keys(keys: &[u16]) -> Result<(), String> {
+    use std::mem::size_of;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    };
+
+    let mut inputs = Vec::with_capacity(keys.len() * 2);
+    for key in keys {
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: *key,
+                    wScan: 0,
+                    dwFlags: 0,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        });
+    }
+    for key in keys.iter().rev() {
+        inputs.push(INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: *key,
+                    wScan: 0,
+                    dwFlags: KEYEVENTF_KEYUP,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        });
+    }
+
+    let sent = unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        )
+    };
+    if sent != inputs.len() as u32 {
+        return Err("Windows did not accept the requested keyboard action.".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn process_executable_name(process_id: u32) -> Option<String> {
+    use std::path::Path;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
+    if process.is_null() {
+        return None;
+    }
+
+    let mut path = vec![0u16; 32_768];
+    let mut length = path.len() as u32;
+    let succeeded =
+        unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) };
+    unsafe { CloseHandle(process) };
+    if succeeded == 0 {
+        return None;
+    }
+
+    let executable = String::from_utf16_lossy(&path[..length as usize]);
+    Path::new(&executable)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+}
+
+#[cfg(target_os = "windows")]
+fn foreground_process_name() -> Result<String, String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() {
+        return Err("I couldn't identify the active window.".to_string());
+    }
+
+    let mut process_id = 0;
+    unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+    process_executable_name(process_id)
+        .ok_or_else(|| "I couldn't identify the active application.".to_string())
+}
+
+#[cfg(target_os = "windows")]
+struct AppWindowSearch<'a> {
+    executable_name: &'a str,
+    window: windows_sys::Win32::Foundation::HWND,
+}
+
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn find_app_window(
+    window: windows_sys::Win32::Foundation::HWND,
+    parameter: windows_sys::Win32::Foundation::LPARAM,
+) -> i32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible};
+
+    let search = unsafe { &mut *(parameter as *mut AppWindowSearch<'_>) };
+    if unsafe { IsWindowVisible(window) } == 0 {
+        return 1;
+    }
+
+    let mut process_id = 0;
+    unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+    if process_executable_name(process_id).as_deref() == Some(search.executable_name) {
+        search.window = window;
+        0
+    } else {
+        1
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn focus_app_window(executable_name: &str, display_name: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+
+    let mut search = AppWindowSearch {
+        executable_name,
+        window: std::ptr::null_mut(),
+    };
+    unsafe {
+        EnumWindows(
+            Some(find_app_window),
+            &mut search as *mut AppWindowSearch<'_> as isize,
+        );
+    }
+
+    if search.window.is_null() {
+        return Err(format!(
+            "I couldn't find {display_name} open. Open it first, then ask me to switch to it."
+        ));
+    }
+
+    unsafe { ShowWindow(search.window, SW_RESTORE) };
+    if unsafe { SetForegroundWindow(search.window) } == 0 {
+        return Err(format!("Windows couldn't switch to {display_name}."));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn run_desktop_action(
+    action: String,
+    value: Option<String>,
+) -> Result<DesktopActionResult, String> {
+    let mut result = DesktopActionResult {
+        message: String::new(),
+        matches: Vec::new(),
+    };
+
+    match action.as_str() {
+        "search_files" => {
+            let (matches, incomplete) = search_user_files(value.as_deref().unwrap_or_default())?;
+            result.message = if matches.is_empty() {
+                "I couldn't find matching files in Desktop, Documents, Downloads, Pictures, Music, or Videos.".to_string()
+            } else {
+                format!(
+                    "I found {} matching items in your user folders.",
+                    matches.len()
+                )
+            };
+            if incomplete {
+                result.message.push_str(" Some folders could not be searched or the search limit was reached, so results may be incomplete.");
+            }
+            result.matches = matches;
+        }
+        "open_search_result" => {
+            open_user_search_result(value.as_deref().ok_or("Choose a search result first.")?)?;
+            result.message = "Opened the selected search result.".to_string();
+        }
+        "open_notepad" | "open_calculator" | "open_file_explorer" | "open_edge" => {
+            #[cfg(target_os = "windows")]
+            {
+                let (program, message) = match action.as_str() {
+                    "open_notepad" => ("notepad.exe", "Opened Notepad."),
+                    "open_calculator" => ("calc.exe", "Opened Calculator."),
+                    "open_file_explorer" => ("explorer.exe", "Opened File Explorer."),
+                    "open_edge" => ("msedge.exe", "Opened Microsoft Edge."),
+                    _ => unreachable!(),
+                };
+                std::process::Command::new(program)
+                    .spawn()
+                    .map_err(|error| format!("Could not launch {program}: {error}"))?;
+                result.message = message.to_string();
+            }
+            #[cfg(not(target_os = "windows"))]
+            return Err("Launching desktop apps is supported only on Windows.".to_string());
+        }
+        "open_display_settings"
+        | "open_sound_settings"
+        | "open_network_settings"
+        | "open_bluetooth_settings" => {
+            #[cfg(target_os = "windows")]
+            {
+                let (uri, message) = match action.as_str() {
+                    "open_display_settings" => ("ms-settings:display", "Opened Display settings."),
+                    "open_sound_settings" => ("ms-settings:sound", "Opened Sound settings."),
+                    "open_network_settings" => ("ms-settings:network", "Opened Network settings."),
+                    "open_bluetooth_settings" => {
+                        ("ms-settings:bluetooth", "Opened Bluetooth settings.")
+                    }
+                    _ => unreachable!(),
+                };
+                std::process::Command::new("explorer.exe")
+                    .arg(uri)
+                    .spawn()
+                    .map_err(|error| format!("Could not open Windows Settings: {error}"))?;
+                result.message = message.to_string();
+            }
+            #[cfg(not(target_os = "windows"))]
+            return Err("Windows Settings shortcuts are available only on Windows.".to_string());
+        }
+        "volume_up" | "volume_down" | "volume_mute" | "media_play" | "media_stop"
+        | "media_play_pause" | "media_next" | "media_previous" => {
+            #[cfg(target_os = "windows")]
+            {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+                    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+                    VK_PLAY, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+                };
+                let (key, message) = match action.as_str() {
+                    "volume_up" => (VK_VOLUME_UP, "Raised the system volume one step."),
+                    "volume_down" => (VK_VOLUME_DOWN, "Lowered the system volume one step."),
+                    "volume_mute" => (VK_VOLUME_MUTE, "Toggled system mute."),
+                    "media_play" => (VK_PLAY, "Sent a play command to the media player."),
+                    "media_stop" => (VK_MEDIA_STOP, "Stopped media playback."),
+                    "media_play_pause" => (VK_MEDIA_PLAY_PAUSE, "Toggled media playback."),
+                    "media_next" => (VK_MEDIA_NEXT_TRACK, "Skipped to the next track."),
+                    "media_previous" => (VK_MEDIA_PREV_TRACK, "Returned to the previous track."),
+                    _ => unreachable!(),
+                };
+                send_virtual_keys(&[key])?;
+                result.message = message.to_string();
+            }
+            #[cfg(not(target_os = "windows"))]
+            return Err("Media and volume controls are supported only on Windows.".to_string());
+        }
+        "switch_tab" => {
+            #[cfg(target_os = "windows")]
+            {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+                    VK_CONTROL, VK_NEXT, VK_PRIOR, VK_SHIFT, VK_TAB,
+                };
+                let process_name = foreground_process_name()?;
+                let previous = value.as_deref() == Some("previous");
+                let keys = if matches!(
+                    process_name.as_str(),
+                    "chrome.exe"
+                        | "msedge.exe"
+                        | "firefox.exe"
+                        | "brave.exe"
+                        | "opera.exe"
+                        | "vivaldi.exe"
+                ) {
+                    if previous {
+                        vec![VK_CONTROL, VK_SHIFT, VK_TAB]
+                    } else {
+                        vec![VK_CONTROL, VK_TAB]
+                    }
+                } else if process_name == "code.exe" {
+                    if previous {
+                        vec![VK_CONTROL, VK_PRIOR]
+                    } else {
+                        vec![VK_CONTROL, VK_NEXT]
+                    }
+                } else {
+                    return Err(
+                        "I can't switch tabs in this app. Focus Chrome or VS Code, then try again."
+                            .to_string(),
+                    );
+                };
+
+                send_virtual_keys(&keys)?;
+                let direction = if previous { "previous" } else { "next" };
+                let app = if process_name == "code.exe" {
+                    "VS Code editor"
+                } else {
+                    "browser"
+                };
+                result.message = format!("Switched to the {direction} {app} tab.");
+            }
+            #[cfg(not(target_os = "windows"))]
+            return Err("Tab switching is supported only on Windows.".to_string());
+        }
+        "focus_app" => {
+            #[cfg(target_os = "windows")]
+            {
+                let (executable_name, display_name) = match value.as_deref() {
+                    Some("vscode") => ("code.exe", "VS Code"),
+                    Some("chrome") => ("chrome.exe", "Chrome"),
+                    Some("edge") => ("msedge.exe", "Microsoft Edge"),
+                    _ => return Err("I can switch to VS Code, Chrome, or Edge.".to_string()),
+                };
+                focus_app_window(executable_name, display_name)?;
+                result.message = format!("Switched to {display_name}.");
+            }
+            #[cfg(not(target_os = "windows"))]
+            return Err("App switching is supported only on Windows.".to_string());
+        }
+        "switch_window" => {
+            #[cfg(target_os = "windows")]
+            {
+                use std::mem::size_of;
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+                    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+                    VK_MENU, VK_TAB,
+                };
+                let inputs = [
+                    (VK_MENU, 0),
+                    (VK_TAB, 0),
+                    (VK_TAB, KEYEVENTF_KEYUP),
+                    (VK_MENU, KEYEVENTF_KEYUP),
+                ]
+                .map(|(key, flags)| INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: key,
+                            wScan: 0,
+                            dwFlags: flags,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                });
+                let sent = unsafe {
+                    SendInput(
+                        inputs.len() as u32,
+                        inputs.as_ptr(),
+                        size_of::<INPUT>() as i32,
+                    )
+                };
+                if sent != inputs.len() as u32 {
+                    return Err("Windows did not accept the window-switch action.".to_string());
+                }
+                result.message = "Switched to the next open window.".to_string();
+            }
+            #[cfg(not(target_os = "windows"))]
+            return Err("Window switching is supported only on Windows.".to_string());
+        }
+        _ => return Err("That desktop action is not supported.".to_string()),
+    }
+
+    Ok(result)
+}
+
 #[tauri::command]
 pub fn update_global_shortcut(
     app: tauri::AppHandle,
@@ -394,7 +919,9 @@ pub fn update_global_shortcut(
     let clean_prev = previous_shortcut_str.trim().replace(' ', "");
 
     if clean_new.is_empty() {
-        return Err("Shortcut cannot be empty. Please press a key combination like Alt+Space.".to_string());
+        return Err(
+            "Shortcut cannot be empty. Please press a key combination like Alt+Space.".to_string(),
+        );
     }
 
     let new_shortcut = Shortcut::from_str(&clean_new)
@@ -404,7 +931,10 @@ pub fn update_global_shortcut(
 
     if app.global_shortcut().is_registered(new_shortcut) {
         if clean_new != clean_prev {
-            return Err(format!("Shortcut '{}' is already in use by another application.", clean_new));
+            return Err(format!(
+                "Shortcut '{}' is already in use by another application.",
+                clean_new
+            ));
         }
     }
 
@@ -414,41 +944,48 @@ pub fn update_global_shortcut(
         }
     }
 
-    let reg_result = app.global_shortcut().on_shortcut(new_shortcut, |app, _shortcut, event| {
-        if event.state() == ShortcutState::Pressed {
-            if let Some(window) = app.get_webview_window("main") {
-                let is_visible = window.is_visible().unwrap_or(false);
-                let is_focused = window.is_focused().unwrap_or(false);
-                if is_visible && is_focused {
-                    let _ = window.hide();
-                } else {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
+    let reg_result = app
+        .global_shortcut()
+        .on_shortcut(new_shortcut, |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                if let Some(window) = app.get_webview_window("main") {
+                    let is_visible = window.is_visible().unwrap_or(false);
+                    let is_focused = window.is_focused().unwrap_or(false);
+                    if is_visible && is_focused {
+                        let _ = window.hide();
+                    } else {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
                 }
             }
-        }
-    });
+        });
 
     if let Err(e) = reg_result {
         if let Some(prev) = prev_shortcut {
-            let _ = app.global_shortcut().on_shortcut(prev, |app, _shortcut, event| {
-                if event.state() == ShortcutState::Pressed {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let is_visible = window.is_visible().unwrap_or(false);
-                        let is_focused = window.is_focused().unwrap_or(false);
-                        if is_visible && is_focused {
-                            let _ = window.hide();
-                        } else {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
+            let _ = app
+                .global_shortcut()
+                .on_shortcut(prev, |app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let is_visible = window.is_visible().unwrap_or(false);
+                            let is_focused = window.is_focused().unwrap_or(false);
+                            if is_visible && is_focused {
+                                let _ = window.hide();
+                            } else {
+                                let _ = window.unminimize();
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
                         }
                     }
-                }
-            });
+                });
         }
-        return Err(format!("Failed to register '{}': {}. Reverted to '{}'.", clean_new, e, clean_prev));
+        return Err(format!(
+            "Failed to register '{}': {}. Reverted to '{}'.",
+            clean_new, e, clean_prev
+        ));
     }
 
     let mut prefs = load_preferences_internal(&app);
@@ -576,28 +1113,46 @@ pub fn get_app_status() -> Result<AppStatus, String> {
 pub fn ping(message: String) -> Result<String, String> {
     let trimmed = message.trim();
     if trimmed.is_empty() {
-        return Err("Payload cannot be empty. Please provide a message to send to the native desktop host.".to_string());
+        return Err(
+            "Payload cannot be empty. Please provide a message to send to the native desktop host."
+                .to_string(),
+        );
     }
     Ok(format!("Desktop Host acknowledged: '{}'", trimmed))
 }
 
 #[tauri::command]
 pub fn hide_window(window: tauri::Window) -> Result<(), String> {
-    window.hide().map_err(|e| format!("Failed to hide window: {}", e))
+    window
+        .hide()
+        .map_err(|e| format!("Failed to hide window: {}", e))?;
+    window
+        .emit("close-island", ())
+        .map_err(|e| format!("Failed to notify Orbit that the pill closed: {}", e))
 }
 
 #[tauri::command]
 pub fn show_window(window: tauri::Window) -> Result<(), String> {
-    window.show().map_err(|e| format!("Failed to show window: {}", e))?;
-    window.set_focus().map_err(|e| format!("Failed to focus window: {}", e))?;
+    window
+        .show()
+        .map_err(|e| format!("Failed to show window: {}", e))?;
+    window
+        .set_focus()
+        .map_err(|e| format!("Failed to focus window: {}", e))?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn get_window_geometry(window: tauri::Window) -> Result<WindowGeometry, String> {
-    let size = window.outer_size().map_err(|e| format!("Failed to get window size: {}", e))?;
-    let pos = window.outer_position().map_err(|e| format!("Failed to get window position: {}", e))?;
-    let scale = window.scale_factor().map_err(|e| format!("Failed to get scale factor: {}", e))?;
+    let size = window
+        .outer_size()
+        .map_err(|e| format!("Failed to get window size: {}", e))?;
+    let pos = window
+        .outer_position()
+        .map_err(|e| format!("Failed to get window position: {}", e))?;
+    let scale = window
+        .scale_factor()
+        .map_err(|e| format!("Failed to get scale factor: {}", e))?;
     Ok(WindowGeometry {
         width: size.width,
         height: size.height,
@@ -611,8 +1166,8 @@ pub fn get_window_geometry(window: tauri::Window) -> Result<WindowGeometry, Stri
 #[tauri::command]
 pub fn register_shortcut(app: tauri::AppHandle, shortcut_str: String) -> Result<(), String> {
     use std::str::FromStr;
-    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
     use tauri::Manager;
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
     let shortcut = Shortcut::from_str(&shortcut_str)
         .map_err(|e| format!("Invalid shortcut string '{}': {:?}", shortcut_str, e))?;
@@ -721,26 +1276,48 @@ pub fn system_get_process_metrics() -> Result<ProcessMetrics, String> {
             return Err("Failed to query K32GetProcessMemoryInfo".to_string());
         }
 
-        let ram_working_set_mb = (counters.WorkingSetSize as f64 / (1024.0 * 1024.0) * 100.0).round() / 100.0;
-        let ram_peak_working_set_mb = (counters.PeakWorkingSetSize as f64 / (1024.0 * 1024.0) * 100.0).round() / 100.0;
+        let ram_working_set_mb =
+            (counters.WorkingSetSize as f64 / (1024.0 * 1024.0) * 100.0).round() / 100.0;
+        let ram_peak_working_set_mb =
+            (counters.PeakWorkingSetSize as f64 / (1024.0 * 1024.0) * 100.0).round() / 100.0;
 
-        let mut creation = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-        let mut exit = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-        let mut kernel = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-        let mut user = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let mut creation = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let mut exit = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let mut kernel = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let mut user = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
 
-        let time_ok = unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
+        let time_ok =
+            unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
         let (cpu_time_seconds, uptime_seconds) = if time_ok != 0 {
-            let kernel_100ns = ((kernel.dwHighDateTime as u64) << 32) | (kernel.dwLowDateTime as u64);
+            let kernel_100ns =
+                ((kernel.dwHighDateTime as u64) << 32) | (kernel.dwLowDateTime as u64);
             let user_100ns = ((user.dwHighDateTime as u64) << 32) | (user.dwLowDateTime as u64);
-            let total_cpu_secs = ((kernel_100ns + user_100ns) as f64 / 10_000_000.0 * 100.0).round() / 100.0;
+            let total_cpu_secs =
+                ((kernel_100ns + user_100ns) as f64 / 10_000_000.0 * 100.0).round() / 100.0;
 
-            let mut current_sys = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+            let mut current_sys = FILETIME {
+                dwLowDateTime: 0,
+                dwHighDateTime: 0,
+            };
             unsafe {
                 GetSystemTimeAsFileTime(&mut current_sys);
             }
-            let cur_100ns = ((current_sys.dwHighDateTime as u64) << 32) | (current_sys.dwLowDateTime as u64);
-            let create_100ns = ((creation.dwHighDateTime as u64) << 32) | (creation.dwLowDateTime as u64);
+            let cur_100ns =
+                ((current_sys.dwHighDateTime as u64) << 32) | (current_sys.dwLowDateTime as u64);
+            let create_100ns =
+                ((creation.dwHighDateTime as u64) << 32) | (creation.dwLowDateTime as u64);
             let up_secs = if cur_100ns >= create_100ns {
                 (cur_100ns - create_100ns) / 10_000_000
             } else {
@@ -769,7 +1346,3 @@ pub fn system_get_process_metrics() -> Result<ProcessMetrics, String> {
         })
     }
 }
-
-
-
-
