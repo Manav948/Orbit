@@ -252,6 +252,16 @@ fn build_candles(timestamps: &[i64], quote: &YahooChartQuoteIndicator) -> Vec<Ca
         .collect()
 }
 
+fn latest_session_open(candles: &[Candle], market_open: Option<f64>, previous_close: f64) -> f64 {
+    candles
+        .iter()
+        .max_by_key(|candle| candle.timestamp)
+        .map(|candle| candle.open)
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .or_else(|| market_open.filter(|value| value.is_finite() && *value > 0.0))
+        .unwrap_or(previous_close)
+}
+
 /// Fetches the latest available quote and up to five days of daily OHLC candles.
 async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQuote> {
     let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=5d");
@@ -271,7 +281,7 @@ async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQ
     let meta = item.meta?;
     let price = meta.regular_market_price?;
     let prev_close = meta.chart_previous_close.unwrap_or(price);
-    let market_open = meta.regular_market_open.unwrap_or(prev_close);
+    let reported_market_open = meta.regular_market_open;
     let high = meta.regular_market_day_high.unwrap_or(price);
     let low = meta.regular_market_day_low.unwrap_or(price);
 
@@ -302,12 +312,13 @@ async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQ
             });
         candles.push(Candle {
             timestamp,
-            open: market_open,
-            high: high.max(market_open).max(price),
-            low: low.min(market_open).min(price),
+            open: reported_market_open.unwrap_or(prev_close),
+            high: high.max(reported_market_open.unwrap_or(prev_close)).max(price),
+            low: low.min(reported_market_open.unwrap_or(prev_close)).min(price),
             close: price,
         });
     }
+    let market_open = latest_session_open(&candles, reported_market_open, prev_close);
     let mut sparkline: Vec<f64> = candles.iter().map(|candle| candle.close).collect();
     if sparkline.is_empty() {
         sparkline = vec![prev_close, low, (high + low) / 2.0, high, price];
@@ -550,5 +561,33 @@ mod tests {
         assert_eq!(candles[0].high, 13.0);
         assert_eq!(candles[0].low, 9.0);
         assert_eq!(candles[0].close, 12.0);
+    }
+
+    #[test]
+    fn uses_latest_daily_candle_open_when_provider_omits_market_open() {
+        let candles = vec![
+            Candle {
+                timestamp: 100,
+                open: 90.0,
+                high: 100.0,
+                low: 85.0,
+                close: 95.0,
+            },
+            Candle {
+                timestamp: 200,
+                open: 96.0,
+                high: 105.0,
+                low: 94.0,
+                close: 101.0,
+            },
+        ];
+
+        assert_eq!(latest_session_open(&candles, None, 95.0), 96.0);
+    }
+
+    #[test]
+    fn uses_reported_open_when_daily_candles_are_unavailable() {
+        assert_eq!(latest_session_open(&[], Some(98.5), 95.0), 98.5);
+        assert_eq!(latest_session_open(&[], None, 95.0), 95.0);
     }
 }
