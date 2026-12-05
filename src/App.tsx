@@ -14,7 +14,10 @@ import {
   warmupWarmFriendlyVoice,
   WARM_FRIENDLY_VOICE_URI,
 } from "./services/customVoiceService";
-import { runApprovedDesktopCommand } from "./services/desktopVoiceCommands";
+import {
+  isAwaitingChromeProfileChoice,
+  runApprovedDesktopCommand,
+} from "./services/desktopVoiceCommands";
 import {
   DEFAULT_GREETING_SCRIPTS,
   getGreetingPeriod,
@@ -279,6 +282,11 @@ export function App() {
             wakeCommandTimeout.current = null;
           }, 7000);
         }
+        return;
+      }
+
+      if (isAwaitingChromeProfileChoice() && transcript.trim()) {
+        void handleVoiceQuery(transcript.trim());
         return;
       }
 

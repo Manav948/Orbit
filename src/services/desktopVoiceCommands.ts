@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { isTauriEnvironment, tauriBridge } from "./tauriBridge";
+import { isTauriEnvironment, tauriBridge, type ChromeProfile } from "./tauriBridge";
 
 const APPROVED_SITES: Record<string, { name: string; url: string }> = {
   amazon: { name: "Amazon India", url: "https://www.amazon.in/" },
@@ -50,6 +50,9 @@ const APPROVED_SITES: Record<string, { name: string; url: string }> = {
   yt: { name: "YouTube", url: "https://www.youtube.com/" },
 };
 
+let pendingChromeProfileChoice: { profiles: ChromeProfile[]; expiresAt: number } | null = null;
+const CHROME_PROFILE_CHOICE_TIMEOUT_MS = 30_000;
+
 async function openApprovedExternalUrl(url: string): Promise<void> {
   if (isTauriEnvironment()) {
     await openUrl(url);
@@ -69,10 +72,81 @@ function normalizeVoiceCommand(message: string): string {
     .trim();
 }
 
+export function isAwaitingChromeProfileChoice(): boolean {
+  if (pendingChromeProfileChoice && Date.now() >= pendingChromeProfileChoice.expiresAt) {
+    pendingChromeProfileChoice = null;
+  }
+  return pendingChromeProfileChoice !== null;
+}
+
+function chromeProfileChoicePrompt(profiles: ChromeProfile[], lead = "I found these Chrome profiles.") {
+  const choices = profiles
+    .map((profile, index) => `${index + 1}, ${profile.name}`)
+    .join("; ");
+  return `${lead} ${choices}. Say a number or profile name within 30 seconds, or say cancel.`;
+}
+
+function selectedChromeProfile(command: string, profiles: ChromeProfile[]): ChromeProfile | null {
+  const normalized = command.toLowerCase().replace(/^profile\s+/, "").trim();
+  const numericChoice = normalized.match(/^(?:the\s+)?(?:number\s+)?(\d+)(?:st|nd|rd|th)?(?:\s+(?:one|profile))?$/);
+  if (numericChoice) {
+    return profiles[Number(numericChoice[1]) - 1] ?? null;
+  }
+
+  const ordinals = [
+    /^(?:the\s+)?(?:first|1st|one)(?:\s+(?:one|profile))?$/,
+    /^(?:the\s+)?(?:second|2nd|two)(?:\s+(?:one|profile))?$/,
+    /^(?:the\s+)?(?:third|3rd|three)(?:\s+(?:one|profile))?$/,
+    /^(?:the\s+)?(?:fourth|4th|four)(?:\s+(?:one|profile))?$/,
+    /^(?:the\s+)?(?:fifth|5th|five)(?:\s+(?:one|profile))?$/,
+  ];
+  const ordinalIndex = ordinals.findIndex((pattern) => pattern.test(normalized));
+  if (ordinalIndex >= 0) return profiles[ordinalIndex] ?? null;
+
+  return profiles.find((profile) => profile.name.toLowerCase() === normalized) ?? null;
+}
+
 export async function runApprovedDesktopCommand(message: string): Promise<string | null> {
   const command = normalizeVoiceCommand(message);
 
+  if (isAwaitingChromeProfileChoice() && pendingChromeProfileChoice) {
+    if (/^(?:cancel|never mind|nevermind|stop|no)$/i.test(command)) {
+      pendingChromeProfileChoice = null;
+      return "Okay, cancelled opening a Chrome profile.";
+    }
+
+    const profile = selectedChromeProfile(command, pendingChromeProfileChoice.profiles);
+    if (profile) {
+      pendingChromeProfileChoice = null;
+      if (await tauriBridge.launchChromeProfile(profile.directory)) {
+        return `Opened Chrome profile ${profile.name}.`;
+      }
+      return "I couldn't find the Chrome installation for that profile.";
+    }
+
+    pendingChromeProfileChoice.expiresAt = Date.now() + CHROME_PROFILE_CHOICE_TIMEOUT_MS;
+    return chromeProfileChoicePrompt(
+      pendingChromeProfileChoice.profiles,
+      "I didn't catch that choice.",
+    );
+  }
+
   if (/^(?:open|launch|start|run)\s+(?:google\s+)?chrome(?:\s+(?:browser|app))?$/i.test(command)) {
+    const profiles = await tauriBridge.listChromeProfiles();
+    if (profiles.length > 1) {
+      pendingChromeProfileChoice = {
+        profiles,
+        expiresAt: Date.now() + CHROME_PROFILE_CHOICE_TIMEOUT_MS,
+      };
+      return chromeProfileChoicePrompt(profiles);
+    }
+    if (profiles.length === 1) {
+      if (await tauriBridge.launchChromeProfile(profiles[0].directory)) {
+        return `Opened Chrome profile ${profiles[0].name}.`;
+      }
+      return "Chrome was not found. I couldn't open that profile.";
+    }
+
     if (await tauriBridge.launchChrome()) {
       return "Opened Google Chrome.";
     }

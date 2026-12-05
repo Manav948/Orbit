@@ -9,6 +9,11 @@ import type {
 } from "../types/desktop";
 import { DEFAULT_PREFERENCES } from "../types/desktop";
 
+export interface ChromeProfile {
+  directory: string;
+  name: string;
+}
+
 /**
  * Checks whether the application is running inside a Tauri window runtime.
  */
@@ -283,6 +288,26 @@ export const tauriBridge = {
 
     try {
       return await invoke<boolean>("launch_chrome");
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
+  async listChromeProfiles(): Promise<ChromeProfile[]> {
+    if (!isTauriEnvironment()) return [];
+
+    try {
+      return await invoke<ChromeProfile[]>("list_chrome_profiles");
+    } catch (err) {
+      throw normalizeError(err);
+    }
+  },
+
+  async launchChromeProfile(profileDirectory: string): Promise<boolean> {
+    if (!isTauriEnvironment()) return false;
+
+    try {
+      return await invoke<boolean>("launch_chrome_profile", { profileDirectory });
     } catch (err) {
       throw normalizeError(err);
     }
