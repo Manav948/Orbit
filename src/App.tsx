@@ -40,6 +40,20 @@ function getWakeWordCommand(transcript: string): { recognized: boolean; command:
     : { recognized: false, command: "" };
 }
 
+function isGenuineInformationQuestion(text: string): boolean {
+  const normalized = text.trim().toLowerCase().replace(/[.!?]+\s*$/, "").replace(/\s+/g, " ");
+  if (!normalized) return false;
+
+  if (/^(?:(?:help me\s+)?(?:open|launch|start|run|switch|change|turn|increase|decrease|volume|mute|unmute|pause|play|stop|next|previous|find|search|close|minimize|maximize|select|choose|set|enable|disable|go to|focus|bring|move))\b/i.test(normalized)) {
+    return false;
+  }
+
+  return /[?？]\s*$/.test(text)
+    || /^(?:who|what|when|where|why|how|which|whose|whom|is|are|am|was|were|do|does|did|can|could|would|will|shall|have|has|had)\b/i.test(normalized)
+    || /^(?:explain|describe|summari[sz]e|define|compare)\b/i.test(normalized)
+    || /^(?:tell me about|tell me (?:who|what|when|where|why|how)|help me understand|give me (?:an? )?(?:overview|explanation|summary|information about)|i want to know|i'd like to know)\b/i.test(normalized);
+}
+
 function isRecentAssistantSpeechEcho(transcript: string, spokenText: string): boolean {
   const getWords = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   const heardWords = new Set(getWords(transcript).filter((word) => word.length > 1));
@@ -94,11 +108,11 @@ export function App() {
   const [newsRefreshVersion, setNewsRefreshVersion] = useState(0);
   const [automaticNewsSyncError, setAutomaticNewsSyncError] = useState<string | null>(null);
   const startupModeApplied = useRef(false);
+  const nativeVisibilityKnown = useRef(false);
   const startupGreetingRequest = useRef<{ text: string; pending: boolean } | null>(null);
   const voiceAnswerRequestId = useRef(0);
   const voiceSessionActiveRef = useRef(false);
   const voiceAnswerLoadingRef = useRef(false);
-  const ignoreVoiceTranscriptsUntil = useRef(0);
   const recentAssistantSpeech = useRef<{ text: string; endedAt: number } | null>(null);
   const storageScanInFlight = useRef(false);
   const automaticNewsSyncInFlight = useRef(false);
@@ -186,6 +200,17 @@ export function App() {
     void transitionTo(preferences.default_island_mode);
   }, [preferencesLoading, preferences.default_island_mode, transitionTo]);
 
+  useEffect(() => {
+    if (preferencesLoading || nativeVisibilityKnown.current) return;
+    setWindowVisible(!preferences.start_minimized);
+  }, [preferencesLoading, preferences.start_minimized]);
+
+  useEffect(() => {
+    if (preferencesLoading || preferences.start_minimized || !windowVisible) return;
+    voiceSessionActiveRef.current = true;
+    setVoiceSessionActive(true);
+  }, [preferences.start_minimized, preferencesLoading, windowVisible]);
+
   useEffect(() => ttsService.onStateChange(({ isSpeaking, currentText, error }) => {
     setAssistantSpeaking(isSpeaking);
     setVoiceAnswerError(error);
@@ -196,7 +221,6 @@ export function App() {
     if (isSpeaking && currentText) {
       recentAssistantSpeech.current = { text: currentText, endedAt: 0 };
     }
-    if (!isSpeaking) ignoreVoiceTranscriptsUntil.current = Date.now() + 1200;
     if (!isSpeaking && recentAssistantSpeech.current) {
       recentAssistantSpeech.current.endedAt = Date.now();
     }
@@ -344,6 +368,14 @@ export function App() {
         return;
       }
 
+      if (!isGenuineInformationQuestion(trimmedQuestion)) {
+        const localReply = "I can handle desktop commands without AI. To get an AI answer, ask a question such as “What is ...?”";
+        setVoiceActionResponse(localReply);
+        appendVoiceLog("Handled locally; skipped the AI request.");
+        ttsService.speak(localReply);
+        return;
+      }
+
       const answer = await dbService.askQuestion(trimmedQuestion);
       if (requestId !== voiceAnswerRequestId.current) return;
       const answerText = answer.answer
@@ -365,7 +397,10 @@ export function App() {
         const message = error instanceof Error ? error.message : "Orbit couldn't answer that question.";
         appendVoiceLog(`Request failed: ${message}`, "error");
         setVoiceAnswerError(message);
-        ttsService.speak("I couldn't complete that request. Please try again.");
+        const spokenError = /Groq Rate Limit or Quota Exceeded|Groq API error \(429\)|tokens per day/i.test(message)
+          ? "Groq's daily token quota is exhausted. Wait for it to reset, or choose another AI provider in Settings. I did not retry the request."
+          : "I couldn't complete that request. Please try again.";
+        ttsService.speak(spokenError);
       }
     } finally {
       if (requestId === voiceAnswerRequestId.current) {
@@ -376,30 +411,47 @@ export function App() {
   }, [appendVoiceLog, transitionTo]);
 
   useEffect(() => {
-    if (preferencesLoading || !windowVisible) {
+    if (
+      preferencesLoading
+      || !windowVisible
+      || preferences.start_minimized && !voiceSessionActiveRef.current
+    ) {
       return;
     }
 
     setWakeListeningError(null);
     setWakeListening(true);
     const stopListening = voiceService.startWakeWordListening((transcript) => {
-      if (
-        voiceAnswerLoadingRef.current
-        || ttsService.getState().isSpeaking
-        || Date.now() < ignoreVoiceTranscriptsUntil.current
-      ) {
+      const trimmedTranscript = transcript.trim();
+      if (!trimmedTranscript) return;
+      appendVoiceLog(`Transcript received: "${trimmedTranscript}"`);
+
+      if (voiceAnswerLoadingRef.current) {
+        appendVoiceLog("Transcript not processed because Orbit is still handling the previous request.");
         return;
       }
+
+      const currentSpeech = ttsService.getState();
+      if (
+        currentSpeech.isSpeaking
+        && currentSpeech.currentText
+        && isRecentAssistantSpeechEcho(trimmedTranscript, currentSpeech.currentText)
+      ) {
+        appendVoiceLog("Ignored transcript matching Orbit's speech.");
+        return;
+      }
+
       const recentSpeech = recentAssistantSpeech.current;
       if (
         recentSpeech
         && Date.now() - recentSpeech.endedAt < 4000
-        && isRecentAssistantSpeechEcho(transcript, recentSpeech.text)
+        && isRecentAssistantSpeechEcho(trimmedTranscript, recentSpeech.text)
       ) {
+        appendVoiceLog("Ignored transcript matching Orbit's recent speech.");
         return;
       }
 
-      const { recognized, command } = getWakeWordCommand(transcript);
+      const { recognized, command } = getWakeWordCommand(trimmedTranscript);
       if (recognized) {
         appendVoiceLog(command
           ? `Wake phrase heard; command: "${command}"`
@@ -412,17 +464,17 @@ export function App() {
         return;
       }
 
-      if (!voiceSessionActiveRef.current) return;
-
-      if (transcript.trim()) appendVoiceLog(`Heard: "${transcript.trim()}"`);
-      if (isAwaitingDesktopChoice() && transcript.trim()) {
-        void handleVoiceQuery(transcript.trim());
+      if (!voiceSessionActiveRef.current) {
+        appendVoiceLog("Transcript ignored because the voice session is inactive.");
         return;
       }
 
-      if (transcript.trim()) {
-        void handleVoiceQuery(transcript.trim());
+      if (isAwaitingDesktopChoice()) {
+        void handleVoiceQuery(trimmedTranscript);
+        return;
       }
+
+      void handleVoiceQuery(trimmedTranscript);
     }, (error) => {
       console.error("Wake-word listening failed:", error);
       setWakeListeningError(error);
@@ -435,7 +487,7 @@ export function App() {
       stopListening();
       setWakeListening(false);
     };
-  }, [appendVoiceLog, handleVoiceQuery, preferencesLoading, windowVisible]);
+  }, [appendVoiceLog, handleVoiceQuery, preferences.start_minimized, preferencesLoading, windowVisible]);
 
   const handleDismissVoiceAnswer = useCallback(() => {
     voiceAnswerRequestId.current += 1;
@@ -492,6 +544,7 @@ export function App() {
       setWebNotice(true);
       return;
     }
+    nativeVisibilityKnown.current = true;
     setWindowVisible(false);
     resetVoiceSession();
     setVoiceLogOpen(false);
@@ -506,15 +559,20 @@ export function App() {
     let unlistenClose: (() => void) | undefined;
     Promise.all([
       listen<string>("open-island", (event) => {
+        nativeVisibilityKnown.current = true;
         setWindowVisible(true);
+        voiceSessionActiveRef.current = true;
+        setVoiceSessionActive(true);
         void transitionTo(event.payload === "expanded" ? "expanded" : "collapsed")
           .then(() => speakStartupGreeting());
       }),
       listen("open-settings", () => {
+        nativeVisibilityKnown.current = true;
         setWindowVisible(true);
         transitionTo("settings");
       }),
       listen("close-island", () => {
+        nativeVisibilityKnown.current = true;
         setWindowVisible(false);
         resetVoiceSession();
         setVoiceLogOpen(false);

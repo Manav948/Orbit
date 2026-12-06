@@ -67,7 +67,7 @@ function normalizeVoiceCommand(message: string): string {
   return message
     .trim()
     .replace(/^(?:(?:hey|hi)\s+)?(?:orbit|oribit|orbi)[\s,.:;!?-]+/i, "")
-    .replace(/^(?:can|could)\s+you\s+/i, "")
+    .replace(/^(?:can|could|would|will)\s+you\s+/i, "")
     .replace(/^please\s+/i, "")
     .replace(/[.!?]+$/, "")
     .replace(/\s+/g, " ")
