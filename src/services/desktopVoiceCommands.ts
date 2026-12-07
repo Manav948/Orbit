@@ -67,8 +67,8 @@ function normalizeVoiceCommand(message: string): string {
   return message
     .trim()
     .replace(/^(?:(?:hey|hi)\s+)?(?:orbit|oribit|orbi)[\s,.:;!?-]+/i, "")
-    .replace(/^(?:can|could|would|will)\s+you\s+/i, "")
-    .replace(/^please\s+/i, "")
+    .replace(/^(?:(?:please|kindly)\s+)?(?:can|could|would|will)\s+you\s+/i, "")
+    .replace(/^(?:please|kindly)\s+/i, "")
     .replace(/[.!?]+$/, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -235,9 +235,9 @@ async function executeApprovedDesktopCommand(message: string): Promise<string | 
   }
 
   const appSwitchTargets: Array<[RegExp, string]> = [
-    [/^(?:switch|go|move|focus|bring)\s+(?:to\s+)?(?:the\s+)?(?:visual studio code|vs[\s-]*code|vscode|code editor)$/i, "vscode"],
-    [/^(?:switch|go|move|focus|bring)\s+(?:to\s+)?(?:the\s+)?(?:google\s+)?chrome(?:\s+browser)?$/i, "chrome"],
-    [/^(?:switch|go|move|focus|bring)\s+(?:to\s+)?(?:the\s+)?(?:microsoft\s+)?edge(?:\s+browser)?$/i, "edge"],
+    [/^(?:switch|go|move|focus|bring|show|activate)\s+(?:(?:over\s+)?to\s+)?(?:the\s+)?(?:visual studio code|vs[\s-]*code|vscode|code editor|editor)(?:\s+(?:app|window|editor))?$/i, "vscode"],
+    [/^(?:switch|go|move|focus|bring|show|activate)\s+(?:(?:over\s+)?to\s+)?(?:the\s+)?(?:(?:google|my)\s+)?chrome(?:\s+(?:browser|app|window))?$/i, "chrome"],
+    [/^(?:switch|go|move|focus|bring|show|activate)\s+(?:(?:over\s+)?to\s+)?(?:the\s+)?(?:(?:microsoft|my)\s+)?edge(?:\s+(?:browser|app|window))?$/i, "edge"],
   ];
   for (const [pattern, target] of appSwitchTargets) {
     if (pattern.test(command)) {
@@ -246,17 +246,47 @@ async function executeApprovedDesktopCommand(message: string): Promise<string | 
     }
   }
 
+  if (/^(?:(?:no|not this one|not that one|that's not the one|wrong one)[,\s]*)?(?:(?:open|show|try|switch to|go to)\s+)?(?:the\s+)?(?:other|another|previous|last|one before)(?:\s+(?:tab|one))?(?:\s+(?:that i left|i left|i was using))?$/i.test(command)
+      || /^(?:switch back|go back to the other one)$/i.test(command)) {
+    const result = await tauriBridge.runDesktopAction("switch_tab", "previous");
+    return result.message;
+  }
+
+  const numberedTabMatch = command.match(
+    /^(?:(?:switch|go)\s+(?:to\s+)?|open\s+)?(?:the\s+)?(?:(\d+)(?:st|nd|rd|th)?|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth))\s+(?:browser\s+)?tabs?$|^(?:switch|go)\s+(?:to\s+)?(?:the\s+)?tabs?\s+(?:number\s+)?(\d+)$/i,
+  );
+  if (numberedTabMatch) {
+    const ordinals: Record<string, string> = {
+      first: "1",
+      second: "2",
+      third: "3",
+      fourth: "4",
+      fifth: "5",
+      sixth: "6",
+      seventh: "7",
+      eighth: "8",
+      ninth: "9",
+    };
+    const tabNumber = numberedTabMatch[1]
+      ?? (numberedTabMatch[2] ? ordinals[numberedTabMatch[2].toLowerCase()] : numberedTabMatch[3]);
+    if (Number(tabNumber) >= 1 && Number(tabNumber) <= 9) {
+      const result = await tauriBridge.runDesktopAction("switch_tab", tabNumber);
+      return result.message;
+    }
+  }
+
   const switchTabMatch = command.match(
-    /^(?:switch(?:\s+to)?|go to|move to)\s+(?:(next|previous|prev|back)\s+)?(?:the\s+)?(?:(?:browser|editor)\s+)?tabs?(?:\s+(?:in|on)\s+(?:google\s+)?(?:chrome|browser|vs\s*code|visual studio code))?$/i,
+    /^(?:switch(?:\s+(?:over\s+)?to)?|go\s+to|move\s+to)\s+(?:(next|previous|prev|back|other|another)\s+)?(?:the\s+)?(?:(?:browser|editor)\s+)?tabs?(?:\s+(?:in|on)\s+(?:google\s+)?(?:chrome|browser|vs\s*code|visual studio code))?$/i,
   );
   const directionalTabMatch = command.match(
-    /^(next|previous|prev|back)\s+(?:(?:browser|editor)\s+)?tabs?(?:\s+(?:in|on)\s+(?:google\s+)?(?:chrome|browser|vs\s*code|visual studio code))?$/i,
+    /^(next|previous|prev|back|other|another)\s+(?:(?:browser|editor)\s+)?tabs?(?:\s+(?:in|on)\s+(?:google\s+)?(?:chrome|browser|vs\s*code|visual studio code))?$/i,
   );
   if (switchTabMatch || directionalTabMatch) {
     const direction = (switchTabMatch?.[1] ?? directionalTabMatch?.[1] ?? "next")
       .toLowerCase()
       .replace("prev", "previous")
-      .replace("back", "previous");
+      .replace("back", "previous")
+      .replace(/^(?:other|another)$/, "previous");
     const result = await tauriBridge.runDesktopAction("switch_tab", direction);
     return result.message;
   }

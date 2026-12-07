@@ -808,7 +808,11 @@ pub fn run_desktop_action(
                 };
                 let process_name = foreground_process_name()?;
                 let previous = value.as_deref() == Some("previous");
-                let keys = if matches!(
+                let selected_tab = value.as_deref().and_then(|tab| tab.parse::<u16>().ok());
+                if selected_tab.is_some_and(|tab| !(1..=9).contains(&tab)) {
+                    return Err("Choose a browser tab from 1 to 9.".to_string());
+                }
+                let is_browser = matches!(
                     process_name.as_str(),
                     "chrome.exe"
                         | "msedge.exe"
@@ -816,13 +820,20 @@ pub fn run_desktop_action(
                         | "brave.exe"
                         | "opera.exe"
                         | "vivaldi.exe"
-                ) {
-                    if previous {
+                );
+                let keys = if is_browser {
+                    if let Some(tab) = selected_tab {
+                        let key = if tab == 9 { 0x39 } else { 0x30 + tab };
+                        vec![VK_CONTROL, key]
+                    } else if previous {
                         vec![VK_CONTROL, VK_SHIFT, VK_TAB]
                     } else {
                         vec![VK_CONTROL, VK_TAB]
                     }
                 } else if process_name == "code.exe" {
+                    if selected_tab.is_some() {
+                        return Err("Numbered tab selection is available in browsers; use next tab or previous tab in VS Code.".to_string());
+                    }
                     if previous {
                         vec![VK_CONTROL, VK_PRIOR]
                     } else {
@@ -836,7 +847,15 @@ pub fn run_desktop_action(
                 };
 
                 send_virtual_keys(&keys)?;
-                let direction = if previous { "previous" } else { "next" };
+                let direction = selected_tab
+                    .map(|tab| format!("tab {tab}"))
+                    .unwrap_or_else(|| {
+                        if previous {
+                            "previous".into()
+                        } else {
+                            "next".into()
+                        }
+                    });
                 let app = if process_name == "code.exe" {
                     "VS Code editor"
                 } else {

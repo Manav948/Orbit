@@ -359,6 +359,7 @@ export function App() {
     setVoiceAnswerLoading(true);
     void transitionTo("collapsed");
 
+    let handlingDesktopCommand = true;
     try {
       const desktopCommandReply = await runApprovedDesktopCommand(trimmedQuestion);
       if (requestId !== voiceAnswerRequestId.current) return;
@@ -369,6 +370,7 @@ export function App() {
         return;
       }
 
+      handlingDesktopCommand = false;
       if (!isGenuineInformationQuestion(trimmedQuestion)) {
         const localReply = "I can handle desktop commands without AI. To get an AI answer, ask a question such as “What is ...?”";
         setVoiceActionResponse(localReply);
@@ -398,7 +400,9 @@ export function App() {
         const message = error instanceof Error ? error.message : "Orbit couldn't answer that question.";
         appendVoiceLog(`Request failed: ${message}`, "error");
         setVoiceAnswerError(message);
-        const spokenError = /Groq Rate Limit or Quota Exceeded|Groq API error \(429\)|tokens per day/i.test(message)
+        const spokenError = handlingDesktopCommand
+          ? message
+          : /Groq Rate Limit or Quota Exceeded|Groq API error \(429\)|tokens per day/i.test(message)
           ? "Groq's daily token quota is exhausted. Wait for it to reset, or choose another AI provider in Settings. I did not retry the request."
           : "I couldn't complete that request. Please try again.";
         ttsService.speak(spokenError);
