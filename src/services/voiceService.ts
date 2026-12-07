@@ -13,6 +13,7 @@ export interface VoiceRecognitionStatus {
   isSupported: boolean;
   isListening: boolean;
   isTranscribing: boolean;
+  inputLevel: number;
   error: string | null;
 }
 
@@ -31,6 +32,7 @@ class VoiceRecognitionService {
   private audioChunks: Blob[] = [];
   private isListening = false;
   private isTranscribing = false;
+  private inputLevel = 0;
   private silenceMonitorId: number | null = null;
   private maxRecordingTimeoutId: number | null = null;
   private audioContext: AudioContext | null = null;
@@ -57,6 +59,7 @@ class VoiceRecognitionService {
       isSupported: this.isSupported(),
       isListening: this.isListening,
       isTranscribing: this.isTranscribing,
+      inputLevel: this.inputLevel,
       error: null,
     };
   }
@@ -74,6 +77,7 @@ class VoiceRecognitionService {
       isSupported: this.isSupported(),
       isListening: this.isListening,
       isTranscribing: this.isTranscribing,
+      inputLevel: this.inputLevel,
       error,
     };
     for (const listener of this.statusListeners) {
@@ -113,6 +117,7 @@ class VoiceRecognitionService {
     this.audioChunks = [];
     this.speechDetected = false;
     this.discardIfNoSpeech = options.discardIfNoSpeech ?? false;
+    this.inputLevel = 0;
     let endNotified = false;
     const notifyEnd = () => {
       if (endNotified) return;
@@ -164,6 +169,7 @@ class VoiceRecognitionService {
         if (this.audioChunks.length === 0 || (this.discardIfNoSpeech && !this.speechDetected)) {
           this.audioChunks = [];
           this.discardIfNoSpeech = false;
+          this.inputLevel = 0;
           notifyEnd();
           this.notify(null);
           return;
@@ -171,6 +177,7 @@ class VoiceRecognitionService {
 
         // Process audio with Whisper
         this.isTranscribing = true;
+        this.inputLevel = 0;
         this.notify(null);
 
         try {
@@ -193,6 +200,7 @@ class VoiceRecognitionService {
           this.audioChunks = [];
           this.discardIfNoSpeech = false;
           this.speechDetected = false;
+          this.inputLevel = 0;
           notifyEnd();
           this.notify(null);
         }
@@ -415,7 +423,13 @@ class VoiceRecognitionService {
         }, 0);
         const volume = Math.sqrt(sumSquares / samples.length);
 
-        if (volume >= 0.02) {
+        const nextInputLevel = Math.min(1, volume / 0.12);
+        if (Math.abs(nextInputLevel - this.inputLevel) >= 0.035) {
+          this.inputLevel = nextInputLevel;
+          this.notify(null);
+        }
+
+        if (volume >= 0.012) {
           speechDetected = true;
           this.speechDetected = true;
           silenceStartedAt = null;

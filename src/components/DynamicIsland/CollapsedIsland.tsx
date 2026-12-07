@@ -15,6 +15,7 @@ interface CollapsedIslandProps {
   voiceSessionActive: boolean;
   voiceListening: boolean;
   voiceTranscribing: boolean;
+  voiceInputLevel: number;
   assistantResponding: boolean;
   onStopSpeech: () => void;
   voiceQuestion: string | null;
@@ -48,6 +49,7 @@ export function CollapsedIsland({
   voiceSessionActive,
   voiceListening,
   voiceTranscribing,
+  voiceInputLevel,
   assistantResponding,
   onStopSpeech,
   voiceQuestion,
@@ -124,9 +126,10 @@ export function CollapsedIsland({
               aria-hidden
             >
               <VoiceWaveform
-                state={isSpeaking ? "speaking" : isVoiceActive ? "listening" : "idle"}
+                state={isSpeaking ? "speaking" : voiceListening ? "recording" : isVoiceActive ? "listening" : "idle"}
                 bars={compactWaveform ? 18 : 24}
                 height={compactWaveform ? 14 : 18}
+                inputLevel={voiceInputLevel}
                 className="items-center justify-center gap-[1.5px]"
               />
             </div>

@@ -113,6 +113,7 @@ export function App() {
   const voiceAnswerRequestId = useRef(0);
   const voiceSessionActiveRef = useRef(false);
   const voiceAnswerLoadingRef = useRef(false);
+  const pendingVoiceTranscriptRef = useRef<string | null>(null);
   const recentAssistantSpeech = useRef<{ text: string; endedAt: number } | null>(null);
   const storageScanInFlight = useRef(false);
   const automaticNewsSyncInFlight = useRef(false);
@@ -411,6 +412,15 @@ export function App() {
   }, [appendVoiceLog, transitionTo]);
 
   useEffect(() => {
+    if (voiceAnswerLoading || voiceAnswerLoadingRef.current) return;
+    const pendingTranscript = pendingVoiceTranscriptRef.current;
+    if (!pendingTranscript) return;
+    pendingVoiceTranscriptRef.current = null;
+    appendVoiceLog(`Processing queued follow-up: "${pendingTranscript}"`);
+    void handleVoiceQuery(pendingTranscript);
+  }, [appendVoiceLog, handleVoiceQuery, voiceAnswerLoading]);
+
+  useEffect(() => {
     if (
       preferencesLoading
       || !windowVisible
@@ -425,11 +435,6 @@ export function App() {
       const trimmedTranscript = transcript.trim();
       if (!trimmedTranscript) return;
       appendVoiceLog(`Transcript received: "${trimmedTranscript}"`);
-
-      if (voiceAnswerLoadingRef.current) {
-        appendVoiceLog("Transcript not processed because Orbit is still handling the previous request.");
-        return;
-      }
 
       const currentSpeech = ttsService.getState();
       if (
@@ -448,6 +453,12 @@ export function App() {
         && isRecentAssistantSpeechEcho(trimmedTranscript, recentSpeech.text)
       ) {
         appendVoiceLog("Ignored transcript matching Orbit's recent speech.");
+        return;
+      }
+
+      if (voiceAnswerLoadingRef.current) {
+        pendingVoiceTranscriptRef.current = trimmedTranscript;
+        appendVoiceLog(`Queued follow-up while Orbit finishes: "${trimmedTranscript}"`);
         return;
       }
 
@@ -651,6 +662,7 @@ export function App() {
               voiceSessionActive={voiceSessionActive}
               voiceListening={voiceRecognitionStatus.isListening}
               voiceTranscribing={voiceRecognitionStatus.isTranscribing}
+              voiceInputLevel={voiceRecognitionStatus.inputLevel}
               assistantResponding={voiceAnswerLoading || assistantSpeaking}
               onStopSpeech={() => ttsService.stop()}
               voiceQuestion={voiceQuestion}

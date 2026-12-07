@@ -10,6 +10,7 @@ export type VoiceWaveformProps = {
   state?: WaveformState;
   bars?: number;
   height?: number;
+  inputLevel?: number;
   className?: string;
 };
 
@@ -35,10 +36,12 @@ export function VoiceWaveform({
   state = "idle",
   bars = 24,
   height = 32,
+  inputLevel = 0,
   className = "",
 }: VoiceWaveformProps) {
   const dur = DURATION[state];
   const opacity = OPACITY[state];
+  const activity = Math.max(0, Math.min(1, inputLevel));
 
   return (
     <>
@@ -52,14 +55,19 @@ export function VoiceWaveform({
           const t = i / Math.max(bars - 1, 1);
           const envelope = 0.3 + 0.7 * Math.abs(Math.sin(Math.PI * (2.5 * t + 0.12)));
           const variation = 0.35 + 0.65 * Math.abs(Math.sin((i + 1) * 12.9898) * Math.cos((i + 1) * 4.1414));
-          const level = Number((0.12 + 0.88 * envelope * variation).toFixed(3));
+          const voiceShape = 0.25 + 0.75 * Math.abs(Math.sin((i + 1) * 2.17));
+          const barLevel = Number(Math.min(
+            1,
+            0.12 + 0.88 * envelope * variation + activity * 0.65 * voiceShape,
+          ).toFixed(3));
           return (
             <span
               key={i}
               className="orbit-voice-wave-bar w-[2px] shrink-0 rounded-full bg-current"
               style={{
-                height: `${level * 100}%`,
-                transformOrigin: "top",
+                height: `${barLevel * 100}%`,
+                transformOrigin: "center",
+                transition: "height 100ms ease-out",
                 animation: dur
                   ? `orbit-voice-wave ${dur}s ease-in-out ${i * (dur / bars)}s infinite`
                   : "none",
