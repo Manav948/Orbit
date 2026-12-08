@@ -77,6 +77,11 @@ export function CollapsedIsland({
   const showSideWaveform = !voiceLogOpen && (!hasVoiceAnswer || voiceAnswerMinimized);
   const compactWaveform = hasVoiceAnswer && voiceAnswerMinimized;
   const showStorageStatus = isStorageScanning || storageScanNotice !== null;
+  const voiceBookActionLabel = hasVoiceAnswer && voiceAnswerMinimized && !voiceLogOpen
+    ? "Read answer"
+    : voiceLogOpen
+      ? "Close voice logbook"
+      : "Open voice logbook";
 
   useEffect(() => ttsService.onStateChange(setSpeechState), []);
 
@@ -94,7 +99,7 @@ export function CollapsedIsland({
         <div className="relative flex h-[40px] items-center justify-between gap-2" data-tauri-drag-region="false">
           <div
             className={`flex min-w-0 flex-1 items-center gap-2 ${
-              showSideWaveform && !showStorageStatus ? "max-w-[96px] overflow-hidden" : ""
+              showSideWaveform ? "max-w-[96px] overflow-hidden" : ""
             }`}
           >
             <OrbitLogo className="h-[17px] w-[17px] shrink-0 text-foreground" />
@@ -118,16 +123,14 @@ export function CollapsedIsland({
 
           {showSideWaveform && !showStorageStatus && (
             <div
-              className={`pointer-events-none absolute left-1/2 top-1/2 flex h-7 ${
-                compactWaveform ? "w-[64px]" : "w-[84px]"
-              } -translate-x-1/2 -translate-y-1/2 items-center justify-center ${
+              className={`pointer-events-none relative flex h-7 min-w-0 flex-1 items-center justify-center overflow-hidden ${
                 isSpeaking ? "text-primary/80 dark:text-white/80" : "text-foreground/80"
               }`}
               aria-hidden
             >
               <VoiceWaveform
                 state={isSpeaking ? "speaking" : voiceListening ? "recording" : isVoiceActive ? "listening" : "idle"}
-                bars={compactWaveform ? 18 : 24}
+                bars={compactWaveform ? 14 : 20}
                 height={compactWaveform ? 14 : 18}
                 inputLevel={voiceInputLevel}
                 className="items-center justify-center gap-[1.5px]"
@@ -143,7 +146,7 @@ export function CollapsedIsland({
                 onOpenStorage();
               }}
               title={isStorageScanning ? "Storage scan running — open results" : "Open storage scan results"}
-              className="absolute left-1/2 top-1/2 z-20 flex h-7 w-[142px] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-1.5 rounded-full bg-muted/80 px-2 text-[9px] text-foreground shadow-sm"
+              className="flex h-7 min-w-0 max-w-[142px] flex-1 items-center justify-center gap-1.5 rounded-full bg-muted/80 px-2 text-[9px] text-foreground shadow-sm"
             >
               {isStorageScanning ? (
                 <Loader2 className="h-3 w-3 shrink-0 animate-spin text-sky-300" />
@@ -169,11 +172,15 @@ export function CollapsedIsland({
               size="icon-xs"
               onClick={(event) => {
                 event.stopPropagation();
-                onToggleVoiceLog();
+                if (hasVoiceAnswer && voiceAnswerMinimized && !voiceLogOpen) {
+                  onOpenVoiceAnswer();
+                } else {
+                  onToggleVoiceLog();
+                }
               }}
               className="rounded-full text-muted-foreground hover:text-foreground hover:bg-accent"
-              title={voiceLogOpen ? "Close voice logbook" : "Open voice logbook"}
-              aria-label={voiceLogOpen ? "Close voice logbook" : "Open voice logbook"}
+              title={voiceBookActionLabel}
+              aria-label={voiceBookActionLabel}
             >
               <BookOpen className="h-3.5 w-3.5" />
             </Button>
@@ -244,20 +251,6 @@ export function CollapsedIsland({
 
             {hasVoiceAnswer && voiceAnswerMinimized ? (
               <>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onOpenVoiceAnswer();
-                  }}
-                  className="rounded-full text-muted-foreground hover:text-foreground hover:bg-accent"
-                  title="Read answer"
-                  aria-label="Read answer"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                </Button>
                 <Button
                   type="button"
                   variant="ghost"
