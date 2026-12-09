@@ -327,6 +327,27 @@ fn is_recent_market_timestamp(timestamp: i64) -> bool {
     timestamp <= now + 300 && now.saturating_sub(timestamp) <= 5 * 86_400
 }
 
+fn same_indian_trading_day(first: i64, second: i64) -> bool {
+    (first + 19_800).div_euclid(86_400) == (second + 19_800).div_euclid(86_400)
+}
+
+fn merge_sensex_history(mut history: Vec<Candle>, current_quote: &StockQuote) -> Vec<Candle> {
+    let Some(current_candle) = current_quote
+        .candles
+        .iter()
+        .max_by_key(|candle| candle.timestamp)
+    else {
+        return history;
+    };
+
+    history.retain(|candle| {
+        !same_indian_trading_day(candle.timestamp, current_candle.timestamp)
+    });
+    history.extend(current_quote.candles.iter().cloned());
+    history.sort_by_key(|candle| candle.timestamp);
+    history
+}
+
 fn parse_bse_timestamp(value: &str) -> Option<i64> {
     let mut parts = value.split_whitespace();
     let _weekday = parts.next()?;
@@ -688,7 +709,14 @@ pub async fn get_single_quote_with_client(
     let sym = symbol.trim().to_uppercase();
 
     if sym == "^BSESN" {
-        if let Some(quote) = fetch_moneycontrol_sensex_quote(client).await {
+        if let Some(mut quote) = fetch_moneycontrol_sensex_quote(client).await {
+            if let Some(history_quote) = fetch_yahoo_quote(client, &sym).await {
+                let candles = merge_sensex_history(history_quote.candles, &quote);
+                if !candles.is_empty() {
+                    quote.sparkline = candles.iter().map(|candle| candle.close).collect();
+                    quote.candles = candles;
+                }
+            }
             return quote;
         }
         if let Some(quote) = fetch_bse_sensex_quote(client).await {
@@ -976,6 +1004,66 @@ mod tests {
         assert!(is_recent_market_timestamp(now));
         assert!(!is_recent_market_timestamp(now - 6 * 86_400));
         assert!(!is_recent_market_timestamp(now + 600));
+    }
+
+    #[test]
+    fn merges_historical_sensex_candles_and_keeps_moneycontrol_for_today() {
+        let current_timestamp = 1_796_812_802;
+        let current_quote = StockQuote {
+            symbol: "^BSESN".to_string(),
+            name: "S&P BSE Sensex".to_string(),
+            currency: "INR".to_string(),
+            price: 84_512.45,
+            change: 105.51,
+            change_percent: 0.13,
+            high: 84_925.69,
+            low: 84_222.16,
+            open: 84_692.28,
+            previous_close: 84_406.94,
+            timestamp: "Moneycontrol quote".to_string(),
+            source_timestamp: Some(current_timestamp),
+            is_delayed: true,
+            provider: "Moneycontrol (BSE fallback)".to_string(),
+            sparkline: vec![84_406.94, 84_692.28, 84_512.45],
+            candles: vec![Candle {
+                timestamp: current_timestamp,
+                open: 84_692.28,
+                high: 84_925.69,
+                low: 84_222.16,
+                close: 84_512.45,
+            }],
+        };
+        let history = vec![
+            Candle {
+                timestamp: current_timestamp - 2 * 86_400,
+                open: 100.0,
+                high: 110.0,
+                low: 90.0,
+                close: 105.0,
+            },
+            Candle {
+                timestamp: current_timestamp - 86_400,
+                open: 105.0,
+                high: 115.0,
+                low: 100.0,
+                close: 110.0,
+            },
+            Candle {
+                timestamp: current_timestamp - 1_000,
+                open: 1.0,
+                high: 2.0,
+                low: 0.5,
+                close: 1.5,
+            },
+        ];
+
+        let candles = merge_sensex_history(history, &current_quote);
+
+        assert_eq!(candles.len(), 3);
+        assert_eq!(candles[0].close, 105.0);
+        assert_eq!(candles[1].close, 110.0);
+        assert_eq!(candles[2].close, 84_512.45);
+        assert_eq!(candles[2].timestamp, current_timestamp);
     }
 
     #[test]
