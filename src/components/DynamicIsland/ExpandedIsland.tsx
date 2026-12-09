@@ -262,9 +262,11 @@ function formatIndexValue(value: number): string {
 function formatIndianMarketTime(timestamp: number): string {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: INDIA_TIME_ZONE,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
     hourCycle: "h12",
   }).format(timestamp ? new Date(timestamp) : new Date());
 }
@@ -368,8 +370,8 @@ export function ExpandedIsland({
   const [exchangeRateError, setExchangeRateError] = useState<string | null>(null);
   const [indianMarketStatus, setIndianMarketStatus] = useState(getIndianMarketStatus);
   const isIndianMarketOpen = indianMarketStatus.isOpen;
+  const sensexQuote = indianIndices.find((quote) => quote.symbol === "^BSESN");
   const [isUpdatingIndianIndices, setIsUpdatingIndianIndices] = useState(false);
-  const [indianIndicesCheckedAt, setIndianIndicesCheckedAt] = useState<number | null>(null);
   const indianIndexRequestInFlight = useRef(false);
   const [quickAddSymbol, setQuickAddSymbol] = useState("");
 
@@ -532,12 +534,11 @@ export function ExpandedIsland({
             return quote ? [quote] : [];
           });
         });
-        setIndianIndicesCheckedAt(Date.now());
       }
 
       setIndianMarketError(
         unavailableIndices.length > 0
-          ? `Could not refresh ${unavailableIndices.join(" and ")}. Previous values are kept when available.`
+          ? `${unavailableIndices.includes("Sensex") ? "BSE data is unavailable; showing the previous quote if available. " : ""}Could not refresh ${unavailableIndices.join(" and ")}.`
           : null,
       );
     } finally {
@@ -2196,9 +2197,9 @@ export function ExpandedIsland({
                       {isUpdatingIndianIndices ? "Checking quotes…" : indianMarketStatus.message}
                     </p>
                     <p className="text-[8px] text-neutral-500">
-                      {indianIndicesCheckedAt
-                        ? `Checked ${formatIndianMarketTime(indianIndicesCheckedAt)} IST`
-                        : "Free-source timing may vary"}
+                      {sensexQuote?.source_timestamp
+                        ? `Data ${formatIndianMarketTime(sensexQuote.source_timestamp * 1000)} IST · ${sensexQuote.provider}`
+                        : "Source timestamp unavailable"}
                     </p>
                   </div>
                 </div>

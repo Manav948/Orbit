@@ -44,6 +44,7 @@ pub struct StockQuote {
     pub open: f64,
     pub previous_close: f64,
     pub timestamp: String,
+    pub source_timestamp: Option<i64>,
     pub is_delayed: bool,
     pub provider: String,
     pub sparkline: Vec<f64>,
@@ -67,8 +68,42 @@ struct FinnhubQuoteResponse {
     l: Option<f64>,  // Low
     o: Option<f64>,  // Open
     pc: Option<f64>, // Previous close
-    #[allow(dead_code)]
     t: Option<i64>,  // Timestamp
+}
+
+#[derive(Debug, Deserialize)]
+struct BseSensexResponse {
+    #[serde(rename = "PrevClose")]
+    previous_close: Option<String>,
+    #[serde(rename = "LatestVal")]
+    latest_value: Option<String>,
+    #[serde(rename = "Data")]
+    data: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BseSensexPoint {
+    date: Option<String>,
+    value1: Option<String>,
+    value: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MoneycontrolSensexResponse {
+    data: Option<MoneycontrolSensexData>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MoneycontrolSensexData {
+    pricecurrent: Option<serde_json::Value>,
+    priceprevclose: Option<serde_json::Value>,
+    #[serde(rename = "OPEN")]
+    open: Option<serde_json::Value>,
+    #[serde(rename = "HIGH")]
+    high: Option<serde_json::Value>,
+    #[serde(rename = "LOW")]
+    low: Option<serde_json::Value>,
+    lastupd_epoch: Option<serde_json::Value>,
 }
 
 pub fn get_finnhub_key(conn: &Connection) -> Option<String> {
@@ -186,6 +221,8 @@ struct YahooChartMeta {
     currency: Option<String>,
     #[serde(rename = "regularMarketPrice")]
     regular_market_price: Option<f64>,
+    #[serde(rename = "regularMarketTime")]
+    regular_market_time: Option<i64>,
     #[serde(rename = "regularMarketOpen")]
     regular_market_open: Option<f64>,
     #[serde(rename = "chartPreviousClose")]
@@ -262,6 +299,288 @@ fn latest_session_open(candles: &[Candle], market_open: Option<f64>, previous_cl
         .unwrap_or(previous_close)
 }
 
+fn previous_close_from_candles(
+    candles: &[Candle],
+    fallback: Option<f64>,
+    current_price: f64,
+) -> f64 {
+    let previous_candle_close = candles
+        .iter()
+        .max_by_key(|candle| candle.timestamp)
+        .and_then(|latest| {
+            candles
+                .iter()
+                .filter(|candle| candle.timestamp < latest.timestamp)
+                .max_by_key(|candle| candle.timestamp)
+                .map(|candle| candle.close)
+        });
+    previous_candle_close
+        .or(fallback)
+        .unwrap_or(current_price)
+}
+
+fn is_recent_market_timestamp(timestamp: i64) -> bool {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs() as i64;
+    timestamp <= now + 300 && now.saturating_sub(timestamp) <= 5 * 86_400
+}
+
+fn parse_bse_timestamp(value: &str) -> Option<i64> {
+    let mut parts = value.split_whitespace();
+    let _weekday = parts.next()?;
+    let month = match parts.next()? {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let day = parts.next()?.parse::<i64>().ok()?;
+    let year = parts.next()?.parse::<i64>().ok()?;
+    let mut time = parts.next()?.split(':');
+    let hour = time.next()?.parse::<i64>().ok()?;
+    let minute = time.next()?.parse::<i64>().ok()?;
+    let second = time.next()?.parse::<i64>().ok()?;
+    if !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=59).contains(&second)
+    {
+        return None;
+    }
+
+    let adjusted_year = year - i64::from(month <= 2);
+    let era = adjusted_year.div_euclid(400);
+    let year_of_era = adjusted_year - era * 400;
+    let adjusted_month = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days_since_epoch = era * 146_097 + day_of_era - 719_468;
+
+    Some(days_since_epoch * 86_400 + hour * 3_600 + minute * 60 + second - 19_800)
+}
+
+fn parse_bse_sensex_quote(data: BseSensexResponse) -> Option<StockQuote> {
+    let price = data.latest_value?.parse::<f64>().ok()?;
+    let previous_close = data.previous_close?.parse::<f64>().ok()?;
+    if !price.is_finite() || price <= 0.0 || !previous_close.is_finite() || previous_close <= 0.0 {
+        return None;
+    }
+
+    let points: Vec<BseSensexPoint> = serde_json::from_str(data.data.as_deref()?).ok()?;
+    let values: Vec<(Option<i64>, f64)> = points
+        .iter()
+        .filter_map(|point| {
+            let value = point
+                .value
+                .as_deref()
+                .or(point.value1.as_deref())?
+                .parse::<f64>()
+                .ok()?;
+            if !value.is_finite() || value <= 0.0 {
+                return None;
+            }
+            Some((point.date.as_deref().and_then(parse_bse_timestamp), value))
+        })
+        .collect();
+
+    let source_time = points
+        .iter()
+        .filter_map(|point| {
+            let date = point.date.as_deref()?;
+            Some((parse_bse_timestamp(date)?, date))
+        })
+        .max();
+    let source_timestamp = source_time.map(|(timestamp, _)| timestamp);
+    if !source_timestamp.map(is_recent_market_timestamp).unwrap_or(false) {
+        return None;
+    }
+    let open = values.first().map(|(_, value)| *value).unwrap_or(price);
+    let high = values.iter().map(|(_, value)| *value).fold(price, f64::max);
+    let low = values.iter().map(|(_, value)| *value).fold(price, f64::min);
+    let change = price - previous_close;
+    let change_percent = change / previous_close * 100.0;
+    let mut sparkline: Vec<f64> = values.iter().map(|(_, value)| *value).collect();
+    if sparkline
+        .last()
+        .map_or(true, |last| (*last - price).abs() > 0.005)
+    {
+        sparkline.push(price);
+    }
+    let candles = source_timestamp
+        .map(|timestamp| {
+            vec![Candle {
+                timestamp,
+                open: (open * 100.0).round() / 100.0,
+                high: (high * 100.0).round() / 100.0,
+                low: (low * 100.0).round() / 100.0,
+                close: (price * 100.0).round() / 100.0,
+            }]
+        })
+        .unwrap_or_default();
+
+    Some(StockQuote {
+        symbol: "^BSESN".to_string(),
+        name: "S&P BSE Sensex".to_string(),
+        currency: "INR".to_string(),
+        price: (price * 100.0).round() / 100.0,
+        change: (change * 100.0).round() / 100.0,
+        change_percent: (change_percent * 100.0).round() / 100.0,
+        high: (high * 100.0).round() / 100.0,
+        low: (low * 100.0).round() / 100.0,
+        open: (open * 100.0).round() / 100.0,
+        previous_close: (previous_close * 100.0).round() / 100.0,
+        timestamp: source_time
+            .map(|(_, date)| format!("{date} IST"))
+            .unwrap_or_else(|| "BSE source time unavailable".to_string()),
+        source_timestamp,
+        is_delayed: false,
+        provider: "BSE India".to_string(),
+        sparkline,
+        candles,
+    })
+}
+
+fn json_number(value: Option<serde_json::Value>) -> Option<f64> {
+    match value? {
+        serde_json::Value::Number(number) => number.as_f64(),
+        serde_json::Value::String(number) => number.parse().ok(),
+        _ => None,
+    }
+}
+
+fn json_integer(value: Option<serde_json::Value>) -> Option<i64> {
+    match value? {
+        serde_json::Value::Number(number) => number.as_i64(),
+        serde_json::Value::String(number) => number.parse().ok(),
+        _ => None,
+    }
+}
+
+fn parse_moneycontrol_sensex_quote(data: MoneycontrolSensexResponse) -> Option<StockQuote> {
+    let data = data.data?;
+    let price = json_number(data.pricecurrent)?;
+    let previous_close = json_number(data.priceprevclose)?;
+    let open = json_number(data.open)?;
+    let high = json_number(data.high)?;
+    let low = json_number(data.low)?;
+    let source_timestamp = json_integer(data.lastupd_epoch).filter(|timestamp| *timestamp > 0)?;
+    if !is_recent_market_timestamp(source_timestamp) {
+        return None;
+    }
+    if ![price, previous_close, open, high, low]
+        .iter()
+        .all(|value| value.is_finite() && *value > 0.0)
+        || high < low
+        || high < price
+        || low > price
+    {
+        return None;
+    }
+
+    let change = price - previous_close;
+    let change_percent = change / previous_close * 100.0;
+    Some(StockQuote {
+        symbol: "^BSESN".to_string(),
+        name: "S&P BSE Sensex".to_string(),
+        currency: "INR".to_string(),
+        price: (price * 100.0).round() / 100.0,
+        change: (change * 100.0).round() / 100.0,
+        change_percent: (change_percent * 100.0).round() / 100.0,
+        high: (high * 100.0).round() / 100.0,
+        low: (low * 100.0).round() / 100.0,
+        open: (open * 100.0).round() / 100.0,
+        previous_close: (previous_close * 100.0).round() / 100.0,
+        timestamp: "Moneycontrol quote".to_string(),
+        source_timestamp: Some(source_timestamp),
+        is_delayed: true,
+        provider: "Moneycontrol (BSE fallback)".to_string(),
+        sparkline: vec![previous_close, open, low, high, price],
+        candles: vec![Candle {
+            timestamp: source_timestamp,
+            open: (open * 100.0).round() / 100.0,
+            high: (high * 100.0).round() / 100.0,
+            low: (low * 100.0).round() / 100.0,
+            close: (price * 100.0).round() / 100.0,
+        }],
+    })
+}
+
+async fn fetch_moneycontrol_sensex_quote(client: &reqwest::Client) -> Option<StockQuote> {
+    let response = match client
+        .get("https://priceapi.moneycontrol.com/pricefeed/notapplicable/inidicesindia/in%3BSEN")
+        .header(reqwest::header::CACHE_CONTROL, "no-cache")
+        .header(
+            reqwest::header::USER_AGENT,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        )
+        .header(reqwest::header::REFERER, "https://www.moneycontrol.com/indian-indices/sensex-4.html")
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(error) => {
+            eprintln!("[Orbit Finance] Moneycontrol Sensex request failed: {error}");
+            return None;
+        }
+    };
+
+    if !response.status().is_success() {
+        eprintln!(
+            "[Orbit Finance] Moneycontrol Sensex returned HTTP {}",
+            response.status()
+        );
+        return None;
+    }
+
+    let data: MoneycontrolSensexResponse = match response.json().await {
+        Ok(data) => data,
+        Err(error) => {
+            eprintln!("[Orbit Finance] Could not decode Moneycontrol Sensex response: {error}");
+            return None;
+        }
+    };
+    let quote = parse_moneycontrol_sensex_quote(data);
+    if quote.is_none() {
+        eprintln!("[Orbit Finance] Moneycontrol Sensex response failed validation");
+    }
+    quote
+}
+
+async fn fetch_bse_sensex_quote(client: &reqwest::Client) -> Option<StockQuote> {
+    let response = client
+        .get("https://api.bseindia.com/BseIndiaAPI/api/IndexSensexData1/w")
+        .header(
+            reqwest::header::USER_AGENT,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+        .header(reqwest::header::ORIGIN, "https://www.bseindia.com")
+        .header(
+            reqwest::header::REFERER,
+            "https://www.bseindia.com/markets/MarketInfo/indices",
+        )
+        .send()
+        .await
+        .ok()?;
+
+    if !response.status().is_success() {
+        return None;
+    }
+
+    let data: BseSensexResponse = response.json().await.ok()?;
+    parse_bse_sensex_quote(data)
+}
+
 /// Fetches the latest available quote and up to five days of daily OHLC candles.
 async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQuote> {
     let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=5d");
@@ -280,13 +599,16 @@ async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQ
     let item = data.chart?.result?.into_iter().next()?;
     let meta = item.meta?;
     let price = meta.regular_market_price?;
-    let prev_close = meta.chart_previous_close.unwrap_or(price);
+    if !meta
+        .regular_market_time
+        .map(is_recent_market_timestamp)
+        .unwrap_or(false)
+    {
+        return None;
+    }
     let reported_market_open = meta.regular_market_open;
     let high = meta.regular_market_day_high.unwrap_or(price);
     let low = meta.regular_market_day_low.unwrap_or(price);
-
-    let change = price - prev_close;
-    let change_percent = if prev_close > 0.0 { (change / prev_close) * 100.0 } else { 0.0 };
 
     let mut candles = match (
         item.timestamp.as_deref(),
@@ -298,6 +620,11 @@ async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQ
         (Some(timestamps), Some(quote)) => build_candles(timestamps, quote),
         _ => Vec::new(),
     };
+    let prev_close =
+        previous_close_from_candles(&candles, meta.chart_previous_close, price);
+    let change = price - prev_close;
+    let change_percent = if prev_close > 0.0 { (change / prev_close) * 100.0 } else { 0.0 };
+
     if candles.is_empty() {
         let timestamp = item
             .timestamp
@@ -343,9 +670,10 @@ async fn fetch_yahoo_quote(client: &reqwest::Client, sym: &str) -> Option<StockQ
         low: (low * 100.0).round() / 100.0,
         open: market_open,
         previous_close: (prev_close * 100.0).round() / 100.0,
-        timestamp: "Provider timing not verified".to_string(),
+        timestamp: "Yahoo Finance quote".to_string(),
+        source_timestamp: meta.regular_market_time.filter(|timestamp| *timestamp > 0),
         is_delayed: true,
-        provider: "Yahoo Finance (timing unverified)".to_string(),
+        provider: "Yahoo Finance".to_string(),
         sparkline,
         candles,
     })
@@ -359,7 +687,22 @@ pub async fn get_single_quote_with_client(
 ) -> StockQuote {
     let sym = symbol.trim().to_uppercase();
 
-    // 1. Try Finnhub if user provided an API key
+    if sym == "^BSESN" {
+        if let Some(quote) = fetch_moneycontrol_sensex_quote(client).await {
+            return quote;
+        }
+        if let Some(quote) = fetch_bse_sensex_quote(client).await {
+            return quote;
+        }
+        if let Some(mut quote) = fetch_yahoo_quote(client, &sym).await {
+            quote.provider = "Yahoo Finance (BSE fallback)".to_string();
+            quote.timestamp = "Yahoo Finance source time".to_string();
+            return quote;
+        }
+        return generate_sample_quote(&sym);
+    }
+
+    // Try Finnhub if user provided an API key
     if let Some(key) = api_key {
         let url = format!("https://finnhub.io/api/v1/quote?symbol={}&token={}", sym, key);
         if let Ok(resp) = client.get(&url).send().await {
@@ -400,6 +743,7 @@ pub async fn get_single_quote_with_client(
                                 open: (open * 100.0).round() / 100.0,
                                 previous_close: (pc * 100.0).round() / 100.0,
                                 timestamp: "Real-time / Finnhub".to_string(),
+                                source_timestamp: finnhub.t.filter(|timestamp| *timestamp > 0),
                                 is_delayed: false,
                                 provider: "Finnhub Live".to_string(),
                                 sparkline,
@@ -412,19 +756,19 @@ pub async fn get_single_quote_with_client(
         }
     }
 
-    // 2. Try Yahoo Finance without requiring a user API key. Its timing is not guaranteed.
+    // Try Yahoo Finance without requiring a user API key. Its timing is not guaranteed.
     if let Some(q) = fetch_yahoo_quote(client, &sym).await {
         return q;
     }
 
-    // 3. Fallback sample quotes when network is completely unreachable
+    // Fall back to sample quotes when network is completely unreachable.
     generate_sample_quote(&sym)
 }
 
 /// Fetch a single quote.
 pub async fn get_quote(api_key: Option<&str>, symbol: &str) -> Result<StockQuote, String> {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| format!("HTTP client error: {e}"))?;
 
@@ -533,6 +877,7 @@ fn generate_sample_quote(symbol: &str) -> StockQuote {
         open: (open * 100.0).round() / 100.0,
         previous_close: (pc * 100.0).round() / 100.0,
         timestamp: "Sample / Delayed (Market Preview)".to_string(),
+        source_timestamp: None,
         is_delayed: true,
         provider: "Sample Market Data".to_string(),
         sparkline,
@@ -589,5 +934,88 @@ mod tests {
     fn uses_reported_open_when_daily_candles_are_unavailable() {
         assert_eq!(latest_session_open(&[], Some(98.5), 95.0), 98.5);
         assert_eq!(latest_session_open(&[], None, 95.0), 95.0);
+    }
+
+    #[test]
+    fn uses_immediately_previous_daily_candle_as_previous_close() {
+        let candles = vec![
+            Candle {
+                timestamp: 100,
+                open: 80.0,
+                high: 85.0,
+                low: 79.0,
+                close: 83.0,
+            },
+            Candle {
+                timestamp: 200,
+                open: 84.0,
+                high: 88.0,
+                low: 82.0,
+                close: 86.0,
+            },
+            Candle {
+                timestamp: 300,
+                open: 87.0,
+                high: 90.0,
+                low: 86.0,
+                close: 89.0,
+            },
+        ];
+
+        assert_eq!(previous_close_from_candles(&candles, Some(83.0), 89.0), 86.0);
+        assert_eq!(previous_close_from_candles(&[], Some(83.0), 89.0), 83.0);
+    }
+
+    #[test]
+    fn rejects_market_quotes_with_stale_or_future_source_times() {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock after Unix epoch")
+            .as_secs() as i64;
+
+        assert!(is_recent_market_timestamp(now));
+        assert!(!is_recent_market_timestamp(now - 6 * 86_400));
+        assert!(!is_recent_market_timestamp(now + 600));
+    }
+
+    #[test]
+    fn parses_official_bse_sensex_close_and_source_time() {
+        let data = BseSensexResponse {
+            previous_close: Some("84478.13".to_string()),
+            latest_value: Some("84406.94".to_string()),
+            data: Some(
+                r#"[{"date":"Tue Dec 08 2026 15:59:00","value1":"84539.02","value":null},{"date":"Tue Dec 08 2026 16:00:00","value1":null,"value":"84406.94"}]"#
+                    .to_string(),
+            ),
+        };
+
+        let quote = parse_bse_sensex_quote(data).expect("valid BSE Sensex data");
+
+        assert_eq!(quote.price, 84406.94);
+        assert_eq!(quote.previous_close, 84478.13);
+        assert_eq!(quote.source_timestamp, Some(1_796_725_800));
+        assert_eq!(quote.provider, "BSE India");
+    }
+
+    #[test]
+    fn parses_moneycontrol_sensex_quote_with_string_and_numeric_prices() {
+        let data = serde_json::from_str(
+            r#"{"code":"200","message":"Success","data":{"pricecurrent":"84512.45","priceprevclose":"84406.94","OPEN":"84692.28","HIGH":"84925.69","LOW":"84222.16","CHANGE":105.51,"PERCCHANGE":0.13,"lastupd_epoch":"1796812802"}}"#,
+        )
+        .expect("valid Moneycontrol response");
+
+        let quote = parse_moneycontrol_sensex_quote(data).expect("valid Sensex quote");
+
+        assert_eq!(quote.price, 84512.45);
+        assert_eq!(quote.previous_close, 84406.94);
+        assert_eq!(quote.change, 105.51);
+        assert_eq!(quote.source_timestamp, Some(1_796_812_802));
+        assert_eq!(quote.provider, "Moneycontrol (BSE fallback)");
+    }
+
+    #[test]
+    fn rejects_invalid_bse_timestamps() {
+        assert_eq!(parse_bse_timestamp("Tue Foo 08 2026 16:00:00"), None);
+        assert_eq!(parse_bse_timestamp("Tue Dec 08 2026 25:00:00"), None);
     }
 }

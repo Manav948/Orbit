@@ -184,6 +184,7 @@ export interface StockQuote {
   open: number;
   previous_close: number;
   timestamp: string;
+  source_timestamp?: number | null;
   is_delayed: boolean;
   provider: string;
   sparkline: number[];
