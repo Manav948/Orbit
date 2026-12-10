@@ -780,16 +780,16 @@ pub fn run_desktop_action(
             #[cfg(target_os = "windows")]
             {
                 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-                    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
-                    VK_PLAY, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+                    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_VOLUME_DOWN,
+                    VK_VOLUME_MUTE, VK_VOLUME_UP,
                 };
                 let (key, message) = match action.as_str() {
                     "volume_up" => (VK_VOLUME_UP, "Raised the system volume one step."),
                     "volume_down" => (VK_VOLUME_DOWN, "Lowered the system volume one step."),
                     "volume_mute" => (VK_VOLUME_MUTE, "Toggled system mute."),
-                    "media_play" => (VK_PLAY, "Sent a play command to the media player."),
-                    "media_stop" => (VK_MEDIA_STOP, "Stopped media playback."),
-                    "media_play_pause" => (VK_MEDIA_PLAY_PAUSE, "Toggled media playback."),
+                    "media_play" => (VK_MEDIA_PLAY_PAUSE, "Playing the current track."),
+                    "media_stop" => (VK_MEDIA_PLAY_PAUSE, "Paused media playback."),
+                    "media_play_pause" => (VK_MEDIA_PLAY_PAUSE, "Sent a play/pause command to the active player."),
                     "media_next" => (VK_MEDIA_NEXT_TRACK, "Skipped to the next track."),
                     "media_previous" => (VK_MEDIA_PREV_TRACK, "Returned to the previous track."),
                     _ => unreachable!(),

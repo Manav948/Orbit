@@ -47,6 +47,8 @@ const APPROVED_SITES: Record<string, { name: string; url: string }> = {
   x: { name: "X", url: "https://x.com/" },
   youtube: { name: "YouTube", url: "https://www.youtube.com/" },
   "you tube": { name: "YouTube", url: "https://www.youtube.com/" },
+  "youtube music": { name: "YouTube Music", url: "https://music.youtube.com/" },
+  "you tube music": { name: "YouTube Music", url: "https://music.youtube.com/" },
   yt: { name: "YouTube", url: "https://www.youtube.com/" },
 };
 
@@ -69,7 +71,9 @@ function normalizeVoiceCommand(message: string): string {
     .replace(/^(?:(?:hey|hi)\s+)?(?:orbit|oribit|orbi)[\s,.:;!?-]+/i, "")
     .replace(/^(?:(?:please|kindly)\s+)?(?:can|could|would|will)\s+you\s+/i, "")
     .replace(/^(?:please|kindly)\s+/i, "")
-    .replace(/[.!?]+$/, "")
+    .replace(/[.,!?;:]+$/, "")
+    .replace(/\s+(?:please|kindly)$/i, "")
+    .replace(/[.,!?;:]+$/, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -246,6 +250,19 @@ async function executeApprovedDesktopCommand(message: string): Promise<string | 
     }
   }
 
+  const youtubeSwitchMatch = command.match(
+    /^(?:switch|go|move|focus|bring|show|activate)(?:\s+(?:over\s+)?to)?\s+(?:the\s+)?(youtube(?:\s+music)?|you\s+tube(?:\s+music)?|yt(?:\s+music)?)(?:\s+(?:app|site|website|tab))?(?:\s+from\s+(?:vs\s*code|visual studio code|code editor))?$/i,
+  );
+  if (youtubeSwitchMatch) {
+    const isYoutubeMusic = /\s+music$/i.test(youtubeSwitchMatch[1]);
+    const destination = isYoutubeMusic
+      ? { name: "YouTube Music", url: "https://music.youtube.com/" }
+      : APPROVED_SITES.youtube;
+    const openedChrome = await tauriBridge.launchChromeToUrl(destination.url);
+    if (!openedChrome) await openApprovedExternalUrl(destination.url);
+    return `Switched to ${destination.name}${openedChrome ? " in Chrome" : " in your browser"}.`;
+  }
+
   if (/^(?:(?:no|not this one|not that one|that's not the one|wrong one)[,\s]*)?(?:(?:open|show|try|switch to|go to)\s+)?(?:the\s+)?(?:other|another|previous|last|one before)(?:\s+(?:tab|one))?(?:\s+(?:that i left|i left|i was using))?$/i.test(command)
       || /^(?:switch back|go back to the other one)$/i.test(command)) {
     const result = await tauriBridge.runDesktopAction("switch_tab", "previous");
@@ -303,8 +320,8 @@ async function executeApprovedDesktopCommand(message: string): Promise<string | 
     [/^(?:volume up|turn (?:the )?volume up|increase (?:the )?volume|louder)$/i, "volume_up"],
     [/^(?:volume down|turn (?:the )?volume down|decrease (?:the )?volume|quieter)$/i, "volume_down"],
     [/^(?:mute|mute (?:the )?volume|toggle mute|unmute)$/i, "volume_mute"],
-    [/^stop(?:\s+playing)?\s+(?:the\s+)?(?:song|music|media|playback)$/i, "media_stop"],
-    [/^(?:play|start|resume)(?:\s+(?:the\s+)?(?:song|music|media|playback))?$/i, "media_play"],
+    [/^(?:stop|halt|end)(?:\s+playing)?(?:\s+(?:the|this|that))?(?:\s+youtube)?\s+(?:song|music|media|playback|audio|track)(?:\s+(?:now|please))?$/i, "media_stop"],
+    [/^(?:play|start|resume)(?:\s+(?:(?:the\s+)?(?:song|music|media|playback)|(?:youtube|you\s+tube|yt)(?:\s+music)?))?(?:\s+(?:on|in)\s+(?:youtube|you\s+tube|yt|youtube\s+music))?$/i, "media_play"],
     [/^pause(?:\s+(?:the\s+)?(?:song|music|media|playback))?$/i, "media_play_pause"],
     [/^(?:next track|next song|skip track)$/i, "media_next"],
     [/^(?:previous track|previous song|go back a track)$/i, "media_previous"],
