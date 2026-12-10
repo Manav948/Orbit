@@ -821,6 +821,31 @@ pub async fn send_chat_completion(
 #[derive(Debug, Deserialize)]
 struct WhisperResponse {
     text: Option<String>,
+    language: Option<String>,
+    #[serde(default)]
+    segments: Vec<WhisperSegment>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WhisperSegment {
+    no_speech_prob: Option<f64>,
+}
+
+fn is_usable_whisper_transcription(response: &WhisperResponse) -> bool {
+    if response
+        .language
+        .as_deref()
+        .is_some_and(|language| !matches!(language.to_ascii_lowercase().as_str(), "english" | "en"))
+    {
+        return false;
+    }
+
+    !(!response.segments.is_empty()
+        && response.segments.iter().all(|segment| {
+            segment
+                .no_speech_prob
+                .is_some_and(|probability| probability >= 0.6)
+        }))
 }
 
 /// Determines which provider and credentials to use for speech-to-text.
@@ -869,7 +894,7 @@ pub async fn transcribe_audio(
 
     let form = reqwest::multipart::Form::new()
         .text("model", model.to_string())
-        .text("response_format", "json")
+        .text("response_format", "verbose_json")
         .part("file", file_part);
 
     let response = client
@@ -887,12 +912,17 @@ pub async fn transcribe_audio(
             .await
             .map_err(|e| format!("Failed to parse Whisper response: {e}"))?;
 
+        if !is_usable_whisper_transcription(&parsed) {
+            eprintln!("[Orbit Voice] Ignored speech classified as noise or non-English.");
+            return Ok(String::new());
+        }
+
         if let Some(txt) = parsed.text {
             let trimmed = txt.trim().to_string();
             if !trimmed.is_empty() {
                 return Ok(trimmed);
             }
-            return Err("No audible speech detected in recording. Please try speaking closer to your microphone.".to_string());
+            return Ok(String::new());
         }
         return Err("Empty transcript returned by Whisper.".to_string());
     }
@@ -908,7 +938,38 @@ pub async fn transcribe_audio(
 
 #[cfg(test)]
 mod tests {
-    use super::{build_responses_request, parse_groq_response, ChatMessage, ResponsesResponse};
+    use super::{
+        build_responses_request, is_usable_whisper_transcription, parse_groq_response, ChatMessage,
+        ResponsesResponse, WhisperResponse,
+    };
+
+    #[test]
+    fn rejects_whisper_transcripts_classified_as_non_english() {
+        let response: WhisperResponse =
+            serde_json::from_str(r#"{"text":"open YouTube","language":"hindi"}"#).unwrap();
+
+        assert!(!is_usable_whisper_transcription(&response));
+    }
+
+    #[test]
+    fn rejects_whisper_transcripts_classified_as_silence() {
+        let response: WhisperResponse = serde_json::from_str(
+            r#"{"text":"open YouTube","language":"english","segments":[{"no_speech_prob":0.92}]}"#,
+        )
+        .unwrap();
+
+        assert!(!is_usable_whisper_transcription(&response));
+    }
+
+    #[test]
+    fn accepts_clear_english_speech() {
+        let response: WhisperResponse = serde_json::from_str(
+            r#"{"text":"open YouTube","language":"english","segments":[{"no_speech_prob":0.02}]}"#,
+        )
+        .unwrap();
+
+        assert!(is_usable_whisper_transcription(&response));
+    }
 
     #[test]
     fn web_search_request_does_not_force_tool_call_or_json_mode() {

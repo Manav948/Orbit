@@ -407,6 +407,7 @@ class VoiceRecognitionService {
 
       const samples = new Uint8Array(analyser.fftSize);
       let speechDetected = false;
+      let speechCandidateFrames = 0;
       let silenceStartedAt: number | null = null;
       const monitorStartedAt = Date.now();
 
@@ -429,17 +430,22 @@ class VoiceRecognitionService {
           this.notify(null);
         }
 
-        if (volume >= 0.012) {
-          speechDetected = true;
-          this.speechDetected = true;
-          silenceStartedAt = null;
-        } else if (
-          !speechDetected &&
-          initialSpeechTimeoutMs &&
-          Date.now() - monitorStartedAt >= initialSpeechTimeoutMs
-        ) {
-          this.stopListening();
-        } else if (speechDetected) {
+        if (volume >= 0.016) {
+          speechCandidateFrames += 1;
+          if (speechCandidateFrames >= 2) {
+            speechDetected = true;
+            this.speechDetected = true;
+            silenceStartedAt = null;
+          }
+        } else if (!speechDetected) {
+          speechCandidateFrames = 0;
+          if (
+            initialSpeechTimeoutMs &&
+            Date.now() - monitorStartedAt >= initialSpeechTimeoutMs
+          ) {
+            this.stopListening();
+          }
+        } else {
           silenceStartedAt ??= Date.now();
           if (Date.now() - silenceStartedAt >= silenceTimeoutMs) {
             this.stopListening();
