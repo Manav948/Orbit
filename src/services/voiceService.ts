@@ -9,6 +9,21 @@
 
 import { dbService } from "./dbService";
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string" && error.trim()) return error;
+  if (
+    typeof error === "object"
+    && error !== null
+    && "message" in error
+    && typeof error.message === "string"
+    && error.message.trim()
+  ) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export interface VoiceRecognitionStatus {
   isSupported: boolean;
   isListening: boolean;
@@ -190,7 +205,7 @@ class VoiceRecognitionService {
             this.onTranscriptCallback(transcript.trim(), true);
           }
         } catch (err) {
-          const errMsg = err instanceof Error ? err.message : "Audio transcription failed.";
+          const errMsg = getErrorMessage(err, "Audio transcription failed.");
           if (this.onErrorCallback) {
             this.onErrorCallback(errMsg);
           }

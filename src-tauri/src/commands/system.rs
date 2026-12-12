@@ -733,13 +733,15 @@ pub fn run_desktop_action(
             open_user_search_result(value.as_deref().ok_or("Choose a search result first.")?)?;
             result.message = "Opened the selected search result.".to_string();
         }
-        "open_notepad" | "open_calculator" | "open_file_explorer" | "open_edge" => {
+        "open_notepad" | "open_calculator" | "open_file_explorer" | "open_task_manager"
+        | "open_edge" => {
             #[cfg(target_os = "windows")]
             {
                 let (program, message) = match action.as_str() {
                     "open_notepad" => ("notepad.exe", "Opened Notepad."),
                     "open_calculator" => ("calc.exe", "Opened Calculator."),
                     "open_file_explorer" => ("explorer.exe", "Opened File Explorer."),
+                    "open_task_manager" => ("taskmgr.exe", "Opened Task Manager."),
                     "open_edge" => ("msedge.exe", "Opened Microsoft Edge."),
                     _ => unreachable!(),
                 };
@@ -751,13 +753,15 @@ pub fn run_desktop_action(
             #[cfg(not(target_os = "windows"))]
             return Err("Launching desktop apps is supported only on Windows.".to_string());
         }
-        "open_display_settings"
+        "open_system_settings"
+        | "open_display_settings"
         | "open_sound_settings"
         | "open_network_settings"
         | "open_bluetooth_settings" => {
             #[cfg(target_os = "windows")]
             {
                 let (uri, message) = match action.as_str() {
+                    "open_system_settings" => ("ms-settings:", "Opened Windows Settings."),
                     "open_display_settings" => ("ms-settings:display", "Opened Display settings."),
                     "open_sound_settings" => ("ms-settings:sound", "Opened Sound settings."),
                     "open_network_settings" => ("ms-settings:network", "Opened Network settings."),
@@ -774,6 +778,25 @@ pub fn run_desktop_action(
             }
             #[cfg(not(target_os = "windows"))]
             return Err("Windows Settings shortcuts are available only on Windows.".to_string());
+        }
+        "lock_workstation" | "show_desktop" | "take_screenshot" => {
+            #[cfg(target_os = "windows")]
+            {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_SHIFT};
+                let (keys, message): (&[u16], &str) = match action.as_str() {
+                    "lock_workstation" => (&[VK_LWIN, 0x4c], "Locked the computer."),
+                    "show_desktop" => (&[VK_LWIN, 0x44], "Showed the desktop."),
+                    "take_screenshot" => (
+                        &[VK_LWIN, VK_SHIFT, 0x53],
+                        "Opened the screen capture overlay.",
+                    ),
+                    _ => unreachable!(),
+                };
+                send_virtual_keys(keys)?;
+                result.message = message.to_string();
+            }
+            #[cfg(not(target_os = "windows"))]
+            return Err("These desktop shortcuts are supported only on Windows.".to_string());
         }
         "volume_up" | "volume_down" | "volume_mute" | "media_play" | "media_stop"
         | "media_play_pause" | "media_next" | "media_previous" => {

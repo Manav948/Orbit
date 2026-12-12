@@ -160,6 +160,10 @@ async function executeApprovedDesktopCommand(message: string): Promise<string | 
     return "There isn't a pending choice to cancel.";
   }
 
+  if (/^(?:what can you do|what commands (?:can i use|do you support)|list (?:voice )?commands|help me with voice commands)$/i.test(command)) {
+    return "Try open Notepad, Calculator, File Explorer, Task Manager, Settings, YouTube, or a supported website; lock my computer; show desktop; take a screenshot; switch to Chrome or VS Code; switch tabs; play or stop music; change volume; search for files; or ask me a question.";
+  }
+
   if (isAwaitingDesktopChoice() && pendingChromeProfileChoice) {
     if (/^(?:cancel|never mind|nevermind|stop|no)$/i.test(command)) {
       pendingChromeProfileChoice = null;
@@ -312,7 +316,12 @@ async function executeApprovedDesktopCommand(message: string): Promise<string | 
     [/^(?:open|launch|start)\s+(?:the\s+)?notepad$/i, "open_notepad"],
     [/^(?:open|launch|start)\s+(?:the\s+)?calculator$/i, "open_calculator"],
     [/^(?:open|launch|start)\s+(?:file explorer|explorer)$/i, "open_file_explorer"],
+    [/^(?:open|launch|start)\s+(?:the\s+)?task manager$/i, "open_task_manager"],
+    [/^(?:open|show)\s+(?:windows )?settings$/i, "open_system_settings"],
     [/^(?:open|launch|start)\s+(?:microsoft\s+)?edge$/i, "open_edge"],
+    [/^(?:lock|lock my|lock the)\s+(?:computer|pc|screen|workstation)$|^lock screen$/i, "lock_workstation"],
+    [/^(?:show|go to)\s+(?:the\s+)?desktop$|^minimize all windows$/i, "show_desktop"],
+    [/^(?:take|capture|make)\s+(?:a\s+)?(?:screenshot|screen shot)$|^open snipping tool$/i, "take_screenshot"],
     [/^(?:open|show)\s+(?:(?:the\s+)?display|brightness)\s+settings$|^(?:increase|decrease|change)\s+brightness$/i, "open_display_settings"],
     [/^(?:open|show)\s+(?:(?:the\s+)?sound|audio)\s+settings$/i, "open_sound_settings"],
     [/^(?:open|show)\s+(?:(?:the\s+)?network|wi-?fi|internet)\s+settings$/i, "open_network_settings"],
