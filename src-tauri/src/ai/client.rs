@@ -62,7 +62,9 @@ impl AiProvider {
         match self {
             Self::OpenAi => "https://api.openai.com/v1/chat/completions",
             Self::Groq => "https://api.groq.com/openai/v1/chat/completions",
-            Self::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            Self::Gemini => {
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+            }
         }
     }
 
@@ -431,9 +433,7 @@ fn build_responses_request(
 }
 
 fn parse_groq_response(parsed: ResponsesResponse) -> Result<GroqResponse, String> {
-    let mut text = parsed
-        .output_text
-        .filter(|text| !text.trim().is_empty());
+    let mut text = parsed.output_text.filter(|text| !text.trim().is_empty());
     let output_types = parsed
         .output
         .iter()
@@ -527,14 +527,15 @@ async fn send_groq_responses(
                 }
 
                 let error_body = resp.text().await.unwrap_or_default();
-                let err_msg = if let Ok(err_parsed) = serde_json::from_str::<ApiErrorResponse>(&error_body) {
-                    err_parsed
-                        .error
-                        .and_then(|e| e.message)
-                        .unwrap_or_else(|| format!("HTTP {status}"))
-                } else {
-                    format!("HTTP {status}: {error_body}")
-                };
+                let err_msg =
+                    if let Ok(err_parsed) = serde_json::from_str::<ApiErrorResponse>(&error_body) {
+                        err_parsed
+                            .error
+                            .and_then(|e| e.message)
+                            .unwrap_or_else(|| format!("HTTP {status}"))
+                    } else {
+                        format!("HTTP {status}: {error_body}")
+                    };
 
                 if status.as_u16() == 401 || status.as_u16() == 403 {
                     return Err(
@@ -677,28 +678,34 @@ pub async fn send_chat_completion_with_provider(
             Ok(resp) => {
                 let status = resp.status();
                 if status.is_success() {
-                    let parsed: ChatCompletionResponse = resp
-                        .json()
-                        .await
-                        .map_err(|e| format!("Failed to parse {} response JSON: {e}", provider.display_name()))?;
+                    let parsed: ChatCompletionResponse = resp.json().await.map_err(|e| {
+                        format!(
+                            "Failed to parse {} response JSON: {e}",
+                            provider.display_name()
+                        )
+                    })?;
 
                     if let Some(choice) = parsed.choices.into_iter().next() {
                         if let Some(content) = choice.message.content {
                             return Ok(content);
                         }
                     }
-                    return Err(format!("Empty response content from {} model", provider.display_name()));
+                    return Err(format!(
+                        "Empty response content from {} model",
+                        provider.display_name()
+                    ));
                 }
 
                 let error_body = resp.text().await.unwrap_or_default();
-                let err_msg = if let Ok(err_parsed) = serde_json::from_str::<ApiErrorResponse>(&error_body) {
-                    err_parsed
-                        .error
-                        .and_then(|e| e.message)
-                        .unwrap_or_else(|| format!("HTTP {status}"))
-                } else {
-                    format!("HTTP {status}: {error_body}")
-                };
+                let err_msg =
+                    if let Ok(err_parsed) = serde_json::from_str::<ApiErrorResponse>(&error_body) {
+                        err_parsed
+                            .error
+                            .and_then(|e| e.message)
+                            .unwrap_or_else(|| format!("HTTP {status}"))
+                    } else {
+                        format!("HTTP {status}: {error_body}")
+                    };
 
                 if status.as_u16() == 401 || status.as_u16() == 403 {
                     return Err(format!(
@@ -714,7 +721,10 @@ pub async fn send_chat_completion_with_provider(
                     tokio::time::sleep(Duration::from_millis(1500)).await;
                     continue;
                 } else {
-                    return Err(format!("{} API error ({status}): {err_msg}", provider.display_name()));
+                    return Err(format!(
+                        "{} API error ({status}): {err_msg}",
+                        provider.display_name()
+                    ));
                 }
             }
             Err(e) => {
@@ -722,7 +732,10 @@ pub async fn send_chat_completion_with_provider(
                     tokio::time::sleep(Duration::from_millis(1500)).await;
                     continue;
                 }
-                return Err(format!("Network connection to {} failed: {e}", provider.display_name()));
+                return Err(format!(
+                    "Network connection to {} failed: {e}",
+                    provider.display_name()
+                ));
             }
         }
     }
@@ -788,11 +801,20 @@ pub async fn send_conversation_completion(
 
     let error_body = response.text().await.unwrap_or_default();
     if status.as_u16() == 401 {
-        Err(format!("Invalid {} API key. Please update in Settings.", provider.display_name()))
+        Err(format!(
+            "Invalid {} API key. Please update in Settings.",
+            provider.display_name()
+        ))
     } else if status.as_u16() == 429 {
-        Err(format!("{} rate limit exceeded. Please try again shortly.", provider.display_name()))
+        Err(format!(
+            "{} rate limit exceeded. Please try again shortly.",
+            provider.display_name()
+        ))
     } else {
-        Err(format!("{} error ({status}): {error_body}", provider.display_name()))
+        Err(format!(
+            "{} error ({status}): {error_body}",
+            provider.display_name()
+        ))
     }
 }
 
@@ -849,35 +871,116 @@ fn is_usable_whisper_transcription(response: &WhisperResponse) -> bool {
 }
 
 /// Determines which provider and credentials to use for speech-to-text.
-pub fn get_whisper_config(conn: &Connection) -> Result<(AiProvider, String, &'static str, &'static str), String> {
-    if let Some(groq_key) = get_provider_api_key(conn, AiProvider::Groq) {
-        Ok((
-            AiProvider::Groq,
-            groq_key,
-            "whisper-large-v3-turbo",
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-        ))
-    } else if let Some(openai_key) = get_provider_api_key(conn, AiProvider::OpenAi) {
-        Ok((
-            AiProvider::OpenAi,
-            openai_key,
-            "whisper-1",
-            "https://api.openai.com/v1/audio/transcriptions",
-        ))
-    } else {
-        Err(
-            "No Groq or OpenAI API key found for speech recognition. Please paste your Groq API key in Settings > Multi-Provider AI."
-                .to_string(),
-        )
-    }
-}
-
-/// Transcribes speech audio using Groq Whisper (ultra-fast ~200ms) or OpenAI Whisper.
-pub async fn transcribe_audio(
+#[derive(Clone)]
+pub struct WhisperConfig {
     provider: AiProvider,
     api_key: String,
     model: &'static str,
     endpoint: &'static str,
+}
+
+pub fn get_whisper_configs(conn: &Connection) -> Result<Vec<WhisperConfig>, String> {
+    let order = match get_active_provider(conn) {
+        AiProvider::OpenAi => [AiProvider::OpenAi, AiProvider::Groq],
+        AiProvider::Groq | AiProvider::Gemini => [AiProvider::Groq, AiProvider::OpenAi],
+    };
+    let configs: Vec<_> = order
+        .into_iter()
+        .filter_map(|provider| {
+            let api_key = get_provider_api_key(conn, provider)?;
+            let (model, endpoint) = match provider {
+                AiProvider::Groq => (
+                    "whisper-large-v3-turbo",
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                ),
+                AiProvider::OpenAi => (
+                    "whisper-1",
+                    "https://api.openai.com/v1/audio/transcriptions",
+                ),
+                AiProvider::Gemini => return None,
+            };
+            Some(WhisperConfig {
+                provider,
+                api_key,
+                model,
+                endpoint,
+            })
+        })
+        .collect();
+
+    if configs.is_empty() {
+        return Err(
+            "Speech recognition needs a Groq or OpenAI API key. Add one in Settings > Multi-Provider AI."
+                .to_string(),
+        );
+    }
+    Ok(configs)
+}
+
+fn whisper_error_details(body: &str) -> String {
+    let details = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            let error = value.get("error").unwrap_or(&value);
+            error
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| error.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| body.trim().to_string());
+    let details: String = details
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(500)
+        .collect();
+    if details.is_empty() {
+        "No additional details were provided.".to_string()
+    } else {
+        details
+    }
+}
+
+fn whisper_provider_error(
+    provider: AiProvider,
+    status: reqwest::StatusCode,
+    details: &str,
+) -> String {
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED => format!(
+            "{} rejected the API key. Check it in Settings > Multi-Provider AI. {details}",
+            provider.display_name()
+        ),
+        reqwest::StatusCode::FORBIDDEN => format!(
+            "{} denied speech-recognition access. Check your network/firewall and provider account access, then verify the key in Settings > Multi-Provider AI. {details}",
+            provider.display_name()
+        ),
+        reqwest::StatusCode::TOO_MANY_REQUESTS => format!(
+            "{} speech-recognition quota or rate limit was reached. Check your provider account or try again later. {details}",
+            provider.display_name()
+        ),
+        _ => format!(
+            "{} Whisper error ({}): {details}",
+            provider.display_name(),
+            status
+        ),
+    }
+}
+
+fn is_retryable_whisper_status(status: reqwest::StatusCode) -> bool {
+    status == reqwest::StatusCode::UNAUTHORIZED
+        || status == reqwest::StatusCode::FORBIDDEN
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || status == reqwest::StatusCode::REQUEST_TIMEOUT
+        || status.is_server_error()
+}
+
+/// Transcribes speech, retrying with the alternate configured provider when the
+/// preferred provider is temporarily unavailable or denies access.
+pub async fn transcribe_audio(
+    configs: Vec<WhisperConfig>,
     audio_bytes: Vec<u8>,
     mime_type: Option<&str>,
 ) -> Result<String, String> {
@@ -887,60 +990,88 @@ pub async fn transcribe_audio(
         .map_err(|e| format!("HTTP client error: {e}"))?;
 
     let mime = mime_type.unwrap_or("audio/webm");
-    let file_part = reqwest::multipart::Part::bytes(audio_bytes)
-        .file_name("recording.webm")
-        .mime_str(mime)
-        .map_err(|e| format!("Invalid audio MIME type: {e}"))?;
+    let extension = match mime.split(';').next().unwrap_or_default().trim() {
+        "audio/mp4" | "audio/m4a" => "m4a",
+        "audio/ogg" => "ogg",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "audio/mpeg" => "mp3",
+        _ => "webm",
+    };
+    let mut previous_error = None;
 
-    let form = reqwest::multipart::Form::new()
-        .text("model", model.to_string())
-        .text("response_format", "verbose_json")
-        .part("file", file_part);
+    for (index, config) in configs.iter().enumerate() {
+        let file_part = reqwest::multipart::Part::bytes(audio_bytes.clone())
+            .file_name(format!("recording.{extension}"))
+            .mime_str(mime)
+            .map_err(|e| format!("Invalid audio MIME type: {e}"))?;
+        let form = reqwest::multipart::Form::new()
+            .text("model", config.model.to_string())
+            .text("response_format", "verbose_json")
+            .part("file", file_part);
+        let response = match client
+            .post(config.endpoint)
+            .header("Authorization", format!("Bearer {}", config.api_key))
+            .multipart(form)
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                let message = format!(
+                    "Transcription network error to {}: {error}",
+                    config.provider.display_name()
+                );
+                if index + 1 < configs.len() {
+                    previous_error = Some(message);
+                    continue;
+                }
+                return Err(previous_error.map_or(message.clone(), |previous| {
+                    format!("{previous}; fallback also failed: {message}")
+                }));
+            }
+        };
 
-    let response = client
-        .post(endpoint)
-        .header("Authorization", format!("Bearer {api_key}"))
-        .multipart(form)
-        .send()
-        .await
-        .map_err(|e| format!("Transcription network error to {}: {e}", provider.display_name()))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = match response.text().await {
+                Ok(body) => body,
+                Err(error) => format!("Could not read the provider error response: {error}"),
+            };
+            let message =
+                whisper_provider_error(config.provider, status, &whisper_error_details(&body));
+            if is_retryable_whisper_status(status) && index + 1 < configs.len() {
+                previous_error = Some(message);
+                continue;
+            }
+            return Err(previous_error.map_or(message.clone(), |previous| {
+                format!("{previous}; fallback also failed: {message}")
+            }));
+        }
 
-    let status = response.status();
-    if status.is_success() {
         let parsed: WhisperResponse = response
             .json()
             .await
             .map_err(|e| format!("Failed to parse Whisper response: {e}"))?;
-
         if !is_usable_whisper_transcription(&parsed) {
             eprintln!("[Orbit Voice] Ignored speech classified as noise or non-English.");
             return Ok(String::new());
         }
 
-        if let Some(txt) = parsed.text {
-            let trimmed = txt.trim().to_string();
-            if !trimmed.is_empty() {
-                return Ok(trimmed);
-            }
-            return Ok(String::new());
+        if let Some(text) = parsed.text {
+            return Ok(text.trim().to_string());
         }
         return Err("Empty transcript returned by Whisper.".to_string());
     }
 
-    let error_body = response.text().await.unwrap_or_default();
-    Err(format!(
-        "{} Whisper error ({}): {}",
-        provider.display_name(),
-        status,
-        error_body
-    ))
+    Err("Speech transcription could not be completed.".to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        build_responses_request, is_usable_whisper_transcription, parse_groq_response, ChatMessage,
-        ResponsesResponse, WhisperResponse,
+        build_responses_request, is_retryable_whisper_status, is_usable_whisper_transcription,
+        parse_groq_response, whisper_error_details, whisper_provider_error, AiProvider,
+        ChatMessage, ResponsesResponse, WhisperResponse,
     };
 
     #[test]
@@ -969,6 +1100,26 @@ mod tests {
         .unwrap();
 
         assert!(is_usable_whisper_transcription(&response));
+    }
+
+    #[test]
+    fn formats_groq_forbidden_error_without_raw_json() {
+        let body = r#"{"error":{"message":"Access denied. Please check your network settings."}}"#;
+        let details = whisper_error_details(body);
+        let message =
+            whisper_provider_error(AiProvider::Groq, reqwest::StatusCode::FORBIDDEN, &details);
+
+        assert!(message.contains("check your network/firewall"));
+        assert!(message.contains("Please check your network settings."));
+        assert!(!message.contains(r#"{"error""#));
+    }
+
+    #[test]
+    fn retries_forbidden_provider_errors_but_not_invalid_audio_errors() {
+        assert!(is_retryable_whisper_status(reqwest::StatusCode::FORBIDDEN));
+        assert!(!is_retryable_whisper_status(
+            reqwest::StatusCode::BAD_REQUEST
+        ));
     }
 
     #[test]

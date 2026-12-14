@@ -25,11 +25,11 @@ use crate::news::SyncReport;
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn db_get_setting(
-    state: State<'_, DbState>,
-    key: String,
-) -> Result<Option<String>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_get_setting(state: State<'_, DbState>, key: String) -> Result<Option<String>, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_setting(&conn, &key)
 }
 
@@ -39,24 +39,28 @@ pub fn db_upsert_setting(
     key: String,
     value: String,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     upsert_setting(&conn, &key, &value)
 }
 
 #[tauri::command]
-pub fn db_delete_setting(
-    state: State<'_, DbState>,
-    key: String,
-) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_delete_setting(state: State<'_, DbState>, key: String) -> Result<(), String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     delete_setting(&conn, &key)
 }
 
 #[tauri::command]
-pub fn db_get_all_settings(
-    state: State<'_, DbState>,
-) -> Result<Vec<DbSetting>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_get_all_settings(state: State<'_, DbState>) -> Result<Vec<DbSetting>, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_all_settings(&conn)
 }
 
@@ -69,7 +73,10 @@ pub fn db_get_news_sources(
     state: State<'_, DbState>,
     category: Option<String>,
 ) -> Result<Vec<NewsSource>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_news_sources(&conn, category.as_deref())
 }
 
@@ -79,7 +86,10 @@ pub fn db_set_news_source_enabled(
     source_id: i64,
     enabled: bool,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     set_news_source_enabled(&conn, source_id, enabled)
 }
 
@@ -90,16 +100,19 @@ pub fn db_add_news_source(
     url: String,
     category: String,
 ) -> Result<i64, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     add_news_source(&conn, &name, &url, &category)
 }
 
 #[tauri::command]
-pub fn db_delete_news_source(
-    state: State<'_, DbState>,
-    source_id: i64,
-) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_delete_news_source(state: State<'_, DbState>, source_id: i64) -> Result<(), String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     delete_news_source(&conn, source_id)
 }
 
@@ -130,7 +143,10 @@ pub fn db_insert_articles(
     state: State<'_, DbState>,
     articles: Vec<NewArticle>,
 ) -> Result<u64, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     insert_articles(&conn, &articles)
 }
 
@@ -140,7 +156,10 @@ pub fn db_get_articles(
     category: Option<String>,
     limit: Option<u32>,
 ) -> Result<Vec<Article>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_articles(&conn, category.as_deref(), limit.unwrap_or(50))
 }
 
@@ -154,7 +173,10 @@ pub fn db_get_articles_paginated(
     limit: Option<u32>,
     offset: Option<u32>,
 ) -> Result<Vec<Article>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_articles_paginated(
         &conn,
         category.as_deref(),
@@ -167,19 +189,20 @@ pub fn db_get_articles_paginated(
 }
 
 #[tauri::command]
-pub fn db_get_publishers(
-    state: State<'_, DbState>,
-) -> Result<Vec<String>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_get_publishers(state: State<'_, DbState>) -> Result<Vec<String>, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::db::repository::get_publishers(&conn)
 }
 
 #[tauri::command]
-pub fn db_prune_old_articles(
-    state: State<'_, DbState>,
-    days: Option<u32>,
-) -> Result<u64, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_prune_old_articles(state: State<'_, DbState>, days: Option<u32>) -> Result<u64, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     prune_old_articles(&conn, days.unwrap_or(1))
 }
 
@@ -188,19 +211,20 @@ pub fn db_prune_old_articles(
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn db_upsert_briefing(
-    state: State<'_, DbState>,
-    briefing: NewBriefing,
-) -> Result<i64, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_upsert_briefing(state: State<'_, DbState>, briefing: NewBriefing) -> Result<i64, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     upsert_briefing(&conn, &briefing)
 }
 
 #[tauri::command]
-pub fn db_get_latest_briefings(
-    state: State<'_, DbState>,
-) -> Result<Vec<Briefing>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_get_latest_briefings(state: State<'_, DbState>) -> Result<Vec<Briefing>, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_latest_briefings(&conn)
 }
 
@@ -210,7 +234,10 @@ pub fn db_get_briefings_by_category(
     category: String,
     limit: Option<u32>,
 ) -> Result<Vec<Briefing>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_briefings_by_category(&conn, &category, limit.unwrap_or(10))
 }
 
@@ -222,7 +249,10 @@ pub fn db_get_briefings_by_category(
 pub fn db_get_category_preferences(
     state: State<'_, DbState>,
 ) -> Result<Vec<CategoryPreference>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_category_preferences(&conn)
 }
 
@@ -232,7 +262,10 @@ pub fn db_upsert_category_preference(
     category: String,
     enabled: bool,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     upsert_category_preference(&conn, &category, enabled)
 }
 
@@ -241,10 +274,11 @@ pub fn db_upsert_category_preference(
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn db_get_stats(
-    state: State<'_, DbState>,
-) -> Result<serde_json::Value, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn db_get_stats(state: State<'_, DbState>) -> Result<serde_json::Value, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_db_stats(&conn)
 }
 
@@ -253,10 +287,11 @@ pub fn db_get_stats(
 // ─────────────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn ai_get_config(
-    state: State<'_, DbState>,
-) -> Result<crate::ai::AiConfigInfo, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+pub fn ai_get_config(state: State<'_, DbState>) -> Result<crate::ai::AiConfigInfo, String> {
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     Ok(crate::ai::get_ai_config_info(&conn))
 }
 
@@ -264,7 +299,10 @@ pub fn ai_get_config(
 pub fn ai_get_providers_config(
     state: State<'_, DbState>,
 ) -> Result<crate::ai::MultiAiConfigInfo, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     Ok(crate::ai::get_multi_ai_config_info(&conn))
 }
 
@@ -278,7 +316,10 @@ pub fn ai_save_provider_config(
     explanation_mode: Option<String>,
     briefing_length: Option<String>,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
 
     if let Some(act) = active_provider {
         let trimmed = act.trim().to_lowercase();
@@ -302,7 +343,11 @@ pub fn ai_save_provider_config(
     if let Some(mdl) = model {
         let trimmed = mdl.trim();
         if !trimmed.is_empty() {
-            crate::db::repository::upsert_setting(&conn, target_prov.model_setting_name(), trimmed)?;
+            crate::db::repository::upsert_setting(
+                &conn,
+                target_prov.model_setting_name(),
+                trimmed,
+            )?;
         }
     }
 
@@ -332,7 +377,10 @@ pub fn ai_save_config(
     explanation_mode: Option<String>,
     briefing_length: Option<String>,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     if let Some(key) = api_key {
         let trimmed = key.trim();
         if !trimmed.is_empty() && !trimmed.contains('•') {
@@ -352,9 +400,7 @@ pub fn ai_save_config(
 }
 
 #[tauri::command]
-pub async fn ai_test_connection(
-    state: State<'_, DbState>,
-) -> Result<String, String> {
+pub async fn ai_test_connection(state: State<'_, DbState>) -> Result<String, String> {
     crate::ai::test_ai_connection(&state).await
 }
 
@@ -383,7 +429,10 @@ pub fn assistant_get_conversations(
     state: State<'_, DbState>,
     limit: Option<u32>,
 ) -> Result<Vec<crate::db::repository::Conversation>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::db::repository::get_conversations(&conn, limit.unwrap_or(25))
 }
 
@@ -392,7 +441,10 @@ pub fn assistant_get_messages(
     state: State<'_, DbState>,
     conversation_id: i64,
 ) -> Result<Vec<crate::db::repository::ConversationMessage>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::db::repository::get_conversation_messages(&conn, conversation_id)
 }
 
@@ -401,7 +453,10 @@ pub fn assistant_create_conversation(
     state: State<'_, DbState>,
     title: String,
 ) -> Result<i64, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     let provider = crate::ai::client::get_active_provider(&conn);
     let model = crate::ai::client::get_provider_model(&conn, provider);
     crate::db::repository::create_conversation(&conn, &title, provider.as_str(), &model)
@@ -412,7 +467,10 @@ pub fn assistant_delete_conversation(
     state: State<'_, DbState>,
     conversation_id: i64,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::db::repository::delete_conversation(&conn, conversation_id)
 }
 
@@ -424,7 +482,10 @@ pub fn assistant_delete_conversation(
 pub fn finance_get_config(
     state: State<'_, DbState>,
 ) -> Result<crate::finance::FinanceConfig, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     Ok(crate::finance::get_finance_config(&conn))
 }
 
@@ -434,7 +495,10 @@ pub fn finance_save_config(
     api_key: Option<String>,
     provider: Option<String>,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::finance::save_finance_config(&conn, api_key, provider)
 }
 
@@ -448,7 +512,10 @@ pub async fn finance_get_quote(
         return Err("Symbol must be between 1 and 16 characters".to_string());
     }
     let api_key = {
-        let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let conn = state
+            .0
+            .lock()
+            .map_err(|e| format!("DB lock poisoned: {e}"))?;
         crate::finance::client::get_finnhub_key(&conn)
     };
     crate::finance::get_quote(api_key.as_deref(), &sym).await
@@ -460,7 +527,10 @@ pub async fn finance_get_watchlist_quotes(
     symbols: Option<Vec<String>>,
 ) -> Result<Vec<crate::finance::StockQuote>, String> {
     let (api_key, watchlist) = {
-        let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        let conn = state
+            .0
+            .lock()
+            .map_err(|e| format!("DB lock poisoned: {e}"))?;
         let key = crate::finance::client::get_finnhub_key(&conn);
         let list = symbols.unwrap_or_else(|| {
             let cfg = crate::finance::get_finance_config(&conn);
@@ -476,7 +546,10 @@ pub fn finance_save_watchlist(
     state: State<'_, DbState>,
     symbols: Vec<String>,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::finance::save_watchlist(&conn, &symbols)
 }
 
@@ -488,7 +561,10 @@ pub fn finance_save_watchlist(
 pub fn notification_get_preferences(
     state: State<'_, DbState>,
 ) -> Result<crate::notifications::NotificationPreferences, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     Ok(crate::notifications::get_notification_preferences(&conn))
 }
 
@@ -497,7 +573,10 @@ pub fn notification_save_preferences(
     state: State<'_, DbState>,
     preferences: crate::notifications::NotificationPreferences,
 ) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::notifications::save_notification_preferences(&conn, &preferences)
 }
 
@@ -510,8 +589,18 @@ pub fn notification_send(
     topic: String,
     force: Option<bool>,
 ) -> Result<bool, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
-    crate::notifications::dispatch_notification(&app, &conn, &title, &body, &topic, force.unwrap_or(false))
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
+    crate::notifications::dispatch_notification(
+        &app,
+        &conn,
+        &title,
+        &body,
+        &topic,
+        force.unwrap_or(false),
+    )
 }
 
 #[tauri::command]
@@ -538,7 +627,10 @@ pub fn ai_get_stories(
     sort_by: Option<String>,
     limit: Option<u32>,
 ) -> Result<Vec<crate::db::repository::StoryClusterWithArticles>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::db::repository::get_story_clusters_with_articles(
         &conn,
         category.as_deref(),
@@ -564,7 +656,10 @@ pub fn ai_get_briefings(
     search: Option<String>,
     limit: Option<u32>,
 ) -> Result<Vec<Briefing>, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     crate::db::repository::get_briefings_by_type(
         &conn,
         briefing_type.as_deref(),
@@ -599,7 +694,10 @@ pub fn db_get_storage_breakdown(
     state: State<'_, DbState>,
 ) -> Result<StorageBreakdown, String> {
     let db_path = crate::db::connection::resolve_db_path(&app)?;
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     get_storage_breakdown(&conn, &db_path)
 }
 
@@ -609,7 +707,10 @@ pub fn db_clear_temporary_cache(
     state: State<'_, DbState>,
 ) -> Result<CleanupResult, String> {
     let db_path = crate::db::connection::resolve_db_path(&app)?;
-    let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     clear_temporary_cache(&conn, &db_path)
 }
 
@@ -620,7 +721,10 @@ pub fn db_backup_database(
     dest_path: Option<String>,
 ) -> Result<String, String> {
     let db_path = crate::db::connection::resolve_db_path(&app)?;
-    let mut conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let mut conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     backup_database(&mut conn, &db_path, dest_path.as_deref())
 }
 
@@ -633,7 +737,10 @@ pub fn db_restore_database(
     if trimmed.is_empty() {
         return Err("Backup file path cannot be empty".to_string());
     }
-    let mut conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    let mut conn = state
+        .0
+        .lock()
+        .map_err(|e| format!("DB lock poisoned: {e}"))?;
     restore_database(&mut conn, trimmed)
 }
 
@@ -644,20 +751,16 @@ pub async fn ai_transcribe_audio(
     mime_type: Option<String>,
 ) -> Result<String, String> {
     if bytes.is_empty() {
-        return Err("Audio recording was empty. Please speak clearly into your microphone.".to_string());
+        return Err(
+            "Audio recording was empty. Please speak clearly into your microphone.".to_string(),
+        );
     }
-    let (provider, api_key, model, endpoint) = {
-        let conn = state.0.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
-        crate::ai::client::get_whisper_config(&conn)?
+    let configs = {
+        let conn = state
+            .0
+            .lock()
+            .map_err(|e| format!("DB lock poisoned: {e}"))?;
+        crate::ai::client::get_whisper_configs(&conn)?
     };
-    crate::ai::client::transcribe_audio(
-        provider,
-        api_key,
-        model,
-        endpoint,
-        bytes,
-        mime_type.as_deref(),
-    )
-    .await
+    crate::ai::client::transcribe_audio(configs, bytes, mime_type.as_deref()).await
 }
-

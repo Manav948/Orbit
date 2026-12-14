@@ -46,6 +46,8 @@ class VoiceRecognitionService {
   private mediaStream: MediaStream | null = null;
   private audioChunks: Blob[] = [];
   private isListening = false;
+  private isStarting = false;
+  private startGeneration = 0;
   private isTranscribing = false;
   private inputLevel = 0;
   private silenceMonitorId: number | null = null;
@@ -121,10 +123,10 @@ class VoiceRecognitionService {
       return false;
     }
 
-    if (this.isListening) {
-      this.stopListening();
-      return true;
-    }
+    if (this.isStarting || this.isListening || this.isTranscribing) return false;
+
+    const generation = ++this.startGeneration;
+    this.isStarting = true;
 
     this.onTranscriptCallback = onTranscript;
     this.onErrorCallback = onError;
@@ -150,7 +152,7 @@ class VoiceRecognitionService {
         },
       });
 
-      if (options.isCancelled?.()) {
+      if (generation !== this.startGeneration || options.isCancelled?.()) {
         if (!existingStream) stream.getTracks().forEach((track) => track.stop());
         return false;
       }
@@ -265,6 +267,8 @@ class VoiceRecognitionService {
       if (this.onErrorCallback) this.onErrorCallback(userMessage);
       this.notify(userMessage);
       return false;
+    } finally {
+      this.isStarting = false;
     }
   }
 
@@ -276,11 +280,8 @@ class VoiceRecognitionService {
     onError: (errorMessage: string) => void,
     onEnd?: () => void,
     options: VoiceRecognitionOptions = {}
-  ): boolean {
-    this.startListeningAsync(onTranscript, onError, onEnd, options).catch((err) => {
-      onError(err instanceof Error ? err.message : "Failed to start microphone.");
-    });
-    return true;
+  ): Promise<boolean> {
+    return this.startListeningAsync(onTranscript, onError, onEnd, options);
   }
 
   public startWakeWordListening(
@@ -365,6 +366,7 @@ class VoiceRecognitionService {
    * Stop listening and trigger transcription of recorded speech.
    */
   public stopListening() {
+    if (this.isStarting) this.startGeneration += 1;
     this.stopSilenceMonitor();
     if (this.mediaRecorder && this.isListening) {
       try {
