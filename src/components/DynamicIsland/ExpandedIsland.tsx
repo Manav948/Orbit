@@ -90,6 +90,7 @@ type DateFilter = "all" | "today" | "24h" | "7d";
 type HomeDetail = "briefing" | "system";
 
 const PAGE_SIZE = 20;
+const VIEW_CACHE_TTL_MS = 2 * 60 * 1000;
 const INDIAN_INDEX_REFRESH_INTERVAL_MS = 30_000;
 const INDIA_TIME_ZONE = "Asia/Kolkata";
 const INDIAN_MARKET_HOLIDAYS: Record<string, string> = {
@@ -343,6 +344,8 @@ export function ExpandedIsland({
   const [isLoadingStories, setIsLoadingStories] = useState(true);
   const [storiesError, setStoriesError] = useState<string | null>(null);
   const [isProcessingAi, setIsProcessingAi] = useState(false);
+  const storiesCache = useRef(new Map<string, { data: StoryClusterWithArticles[]; fetchedAt: number }>());
+  const storiesRequestId = useRef(0);
 
   // ── Daily Briefings ───────────────────────────────────────────────────────
   const [briefings, setBriefings] = useState<Briefing[]>([]);
@@ -351,11 +354,13 @@ export function ExpandedIsland({
   const [selectedBriefingLength, setSelectedBriefingLength] = useState<BriefingDuration>("standard");
   const [isGeneratingBriefing, setIsGeneratingBriefing] = useState(false);
   const [activeBriefing, setActiveBriefing] = useState<Briefing | null>(null);
+  const briefingsCache = useRef<{ data: Briefing[]; fetchedAt: number } | null>(null);
 
   // ── Conversational Assistant State ────────────────────────────────────────
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const conversationsFetchedAt = useRef(0);
   const [assistantInput, setAssistantInput] = useState("");
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [assistantMicActive, setAssistantMicActive] = useState(false);
@@ -376,12 +381,15 @@ export function ExpandedIsland({
   const [isUpdatingIndianIndices, setIsUpdatingIndianIndices] = useState(false);
   const indianIndexRequestInFlight = useRef(false);
   const [quickAddSymbol, setQuickAddSymbol] = useState("");
+  const financeFetchedAt = useRef(0);
 
   // ── Raw Articles ──────────────────────────────────────────────────────────
   const [articles, setArticles] = useState<Article[]>([]);
   const [isLoadingArticles, setIsLoadingArticles] = useState(true);
   const [articlesError, setArticlesError] = useState<string | null>(null);
   const [articleOffset, setArticleOffset] = useState(0);
+  const articlesCache = useRef(new Map<string, { data: Article[]; hasMore: boolean; nextOffset: number; fetchedAt: number }>());
+  const articlesRequestId = useRef(0);
   const [hasMoreArticles, setHasMoreArticles] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
@@ -406,76 +414,125 @@ export function ExpandedIsland({
 
   const loadStories = useCallback(
     async (forceRefresh = false) => {
-      setIsLoadingStories(true);
+      const requestId = ++storiesRequestId.current;
+      const categoryKey = newsFilter === "all" ? "all" : newsFilter;
+      const key = `${newsRegion}:${categoryKey}:${sortMode}`;
+      const cached = storiesCache.current.get(key);
+      if (cached) {
+        setStories(cached.data);
+        setIsLoadingStories(false);
+        if (!forceRefresh && Date.now() - cached.fetchedAt < VIEW_CACHE_TTL_MS) return;
+      } else if (storiesCache.current.size === 0) {
+        setIsLoadingStories(true);
+      }
       setStoriesError(null);
       try {
         const cat = newsFilter === "all" ? undefined : newsFilter;
-        const sq = searchQuery.trim() || undefined;
         const data = forceRefresh
           ? await dbService.processNewsIntelligence(cat, 30, true)
-          : await dbService.getAiStories(cat, sq, sortMode === "importance" ? "importance" : undefined, 20);
+          : await dbService.getAiStories(cat, undefined, sortMode === "importance" ? "importance" : undefined, 20);
 
         const inRegion = (story: StoryClusterWithArticles) => newsRegion === "world"
           ? !story.articles.some((article) => article.publisher?.startsWith("India: "))
           : story.articles.some((article) => article.publisher?.startsWith("India: "));
         const regionalData = data.filter(inRegion);
 
+        let result = regionalData;
         if (regionalData.length === 0 && !forceRefresh) {
           const processed = await dbService.processNewsIntelligence(cat, 30, false);
-          setStories(processed.filter(inRegion));
-        } else {
-          setStories(regionalData);
+          result = processed.filter(inRegion);
         }
+        storiesCache.current.set(key, { data: result, fetchedAt: Date.now() });
+        if (requestId === storiesRequestId.current) setStories(result);
       } catch (err) {
-        setStoriesError(err instanceof Error ? err.message : "Failed to load AI story clusters.");
+        if (requestId === storiesRequestId.current) setStoriesError(err instanceof Error ? err.message : "Failed to load AI story clusters.");
       } finally {
-        setIsLoadingStories(false);
+        if (requestId === storiesRequestId.current) setIsLoadingStories(false);
       }
     },
-    [newsFilter, newsRegion, searchQuery, sortMode]
+    [newsFilter, newsRegion, sortMode]
   );
 
   const loadArticles = useCallback(
-    async (reset = true) => {
-      if (reset) {
+    async (reset = true, forceRefresh = false) => {
+      const requestId = reset ? ++articlesRequestId.current : articlesRequestId.current;
+      const cat = newsFilter === "all" ? "all" : newsFilter;
+      const pub = publisherFilter === "all" ? "all" : publisherFilter;
+      const query = searchQuery.trim();
+      const key = `${cat}:${pub}:${query}:${sortMode}:${dateFilter}`;
+      const cached = reset ? articlesCache.current.get(key) : undefined;
+      if (cached) {
+        setArticles(cached.data);
+        setTotalArticleCount(cached.data.length);
+        setArticleOffset(cached.nextOffset);
+        setHasMoreArticles(cached.hasMore);
+        setIsLoadingArticles(false);
+        if (!forceRefresh && Date.now() - cached.fetchedAt < VIEW_CACHE_TTL_MS) return;
+      } else if (reset && articlesCache.current.size === 0) {
         setIsLoadingArticles(true);
+      }
+      if (reset) {
         setArticlesError(null);
         setArticleOffset(0);
       } else {
         setIsLoadingMore(true);
       }
       try {
-        const cat = newsFilter === "all" ? undefined : newsFilter;
-        const pub = publisherFilter === "all" ? undefined : publisherFilter;
-        const sq = searchQuery.trim() || undefined;
+        const category = newsFilter === "all" ? undefined : newsFilter;
+        const publisher = publisherFilter === "all" ? undefined : publisherFilter;
+        const sq = query || undefined;
         const offset = reset ? 0 : articleOffset;
-        const list = await dbService.getArticlesPaginated(cat, pub, sq, sortMode, PAGE_SIZE + 1, offset);
+        const list = await dbService.getArticlesPaginated(category, publisher, sq, sortMode, PAGE_SIZE + 1, offset);
         const hasMore = list.length > PAGE_SIZE;
         const page = hasMore ? list.slice(0, PAGE_SIZE) : list;
         const filtered = page.filter((a) => isWithinDateFilter(a.published_at || a.fetched_at, dateFilter));
         if (reset) {
-          setArticles(filtered);
-          setTotalArticleCount(filtered.length);
-        } else {
-          setArticles((prev) => [...prev, ...filtered]);
-          setTotalArticleCount((prev) => prev + filtered.length);
+          articlesCache.current.set(key, { data: filtered, hasMore, nextOffset: offset + page.length, fetchedAt: Date.now() });
         }
-        setHasMoreArticles(hasMore);
-        setArticleOffset(offset + page.length);
+        if (requestId === articlesRequestId.current) {
+          if (reset) {
+            setArticles(filtered);
+            setTotalArticleCount(filtered.length);
+          } else {
+            const existing = articlesCache.current.get(key);
+            const seenIds = new Set(existing?.data.map((article) => article.id) ?? []);
+            const additions = filtered.filter((article) => !seenIds.has(article.id));
+            const combined = [...(existing?.data ?? []), ...additions];
+            articlesCache.current.set(key, {
+              data: combined,
+              hasMore,
+              nextOffset: offset + page.length,
+              fetchedAt: Date.now(),
+            });
+            setArticles(combined);
+            setTotalArticleCount(combined.length);
+          }
+          setHasMoreArticles(hasMore);
+          setArticleOffset(offset + page.length);
+        }
       } catch (err) {
-        setArticlesError(err instanceof Error ? err.message : "Failed to load dispatches.");
+        if (requestId === articlesRequestId.current) setArticlesError(err instanceof Error ? err.message : "Failed to load dispatches.");
       } finally {
-        setIsLoadingArticles(false);
-        setIsLoadingMore(false);
+        if (requestId === articlesRequestId.current) {
+          setIsLoadingArticles(false);
+          setIsLoadingMore(false);
+        }
       }
     },
     [newsFilter, publisherFilter, searchQuery, sortMode, dateFilter, articleOffset]
   );
 
-  const loadBriefings = useCallback(async () => {
+  const loadBriefings = useCallback(async (forceRefresh = false) => {
+    const cached = briefingsCache.current;
+    if (cached) {
+      setBriefings(cached.data);
+      if (cached.data.length > 0 && !activeBriefing) setActiveBriefing(cached.data[0]);
+      if (!forceRefresh && Date.now() - cached.fetchedAt < VIEW_CACHE_TTL_MS) return;
+    }
     setBriefingsError(null);
     try {
       const list = await dbService.getBriefings(undefined, undefined, 10);
+      briefingsCache.current = { data: list, fetchedAt: Date.now() };
       setBriefings(list);
       if (list.length > 0 && !activeBriefing) {
         setActiveBriefing(list[0]);
@@ -485,10 +542,19 @@ export function ExpandedIsland({
     }
   }, [activeBriefing]);
 
-  const loadConversations = useCallback(async () => {
+  const loadStoriesRef = useRef(loadStories);
+  const loadArticlesRef = useRef(loadArticles);
+  const loadBriefingsRef = useRef(loadBriefings);
+  useEffect(() => { loadStoriesRef.current = loadStories; }, [loadStories]);
+  useEffect(() => { loadArticlesRef.current = loadArticles; }, [loadArticles]);
+  useEffect(() => { loadBriefingsRef.current = loadBriefings; }, [loadBriefings]);
+
+  const loadConversations = useCallback(async (forceRefresh = false) => {
+    if (!forceRefresh && conversationsFetchedAt.current > 0 && Date.now() - conversationsFetchedAt.current < VIEW_CACHE_TTL_MS) return;
     try {
       const list = await dbService.getConversations(20);
       setConversations(list);
+      conversationsFetchedAt.current = Date.now();
       if (list.length > 0) {
         const targetId =
           activeConversationId && list.some((c) => c.id === activeConversationId)
@@ -503,7 +569,7 @@ export function ExpandedIsland({
     } catch (err) {
       console.warn("Failed to load conversations:", err);
     }
-  }, [activeConversationId]);
+  }, [activeConversationId, conversations.length]);
 
   const refreshIndianIndices = useCallback(async () => {
     if (indianIndexRequestInFlight.current) return;
@@ -554,7 +620,8 @@ export function ExpandedIsland({
     }
   }, []);
 
-  const loadFinanceQuotes = useCallback(async () => {
+  const loadFinanceQuotes = useCallback(async (forceRefresh = false) => {
+    if (!forceRefresh && quotes.length > 0 && Date.now() - financeFetchedAt.current < VIEW_CACHE_TTL_MS) return;
     setIsLoadingQuotes(true);
     setFinanceError(null);
     setExchangeRateError(null);
@@ -583,8 +650,9 @@ export function ExpandedIsland({
     }
 
     await indicesRequest;
+    financeFetchedAt.current = Date.now();
     setIsLoadingQuotes(false);
-  }, [refreshIndianIndices]);
+  }, [quotes.length, refreshIndianIndices]);
 
   // ── On mount: load publishers
   useEffect(() => {
@@ -626,10 +694,13 @@ export function ExpandedIsland({
 
   useEffect(() => {
     if (newsRefreshVersion === 0) return;
-    loadArticles(true);
-    loadStories();
-    loadBriefings();
-  }, [newsRefreshVersion, loadArticles, loadStories, loadBriefings]);
+    for (const [key, value] of storiesCache.current) storiesCache.current.set(key, { ...value, fetchedAt: 0 });
+    for (const [key, value] of articlesCache.current) articlesCache.current.set(key, { ...value, fetchedAt: 0 });
+    if (briefingsCache.current) briefingsCache.current = { ...briefingsCache.current, fetchedAt: 0 };
+    if (activeView === "home" || activeView === "intelligence") void loadStoriesRef.current();
+    else if (activeView === "news") void loadArticlesRef.current(true);
+    else if (activeView === "briefings") void loadBriefingsRef.current();
+  }, [newsRefreshVersion, activeView]);
 
   // Scroll to bottom of assistant messages
   useEffect(() => {
@@ -642,8 +713,10 @@ export function ExpandedIsland({
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     listen("stories-refreshed", () => {
-      loadStories(false);
-      loadBriefings();
+      for (const [key, value] of storiesCache.current) storiesCache.current.set(key, { ...value, fetchedAt: 0 });
+      if (briefingsCache.current) briefingsCache.current = { ...briefingsCache.current, fetchedAt: 0 };
+      if (activeView === "home" || activeView === "intelligence") void loadStoriesRef.current(false);
+      else if (activeView === "briefings") void loadBriefingsRef.current();
     })
       .then((unsub) => {
         unlisten = unsub;
@@ -653,7 +726,7 @@ export function ExpandedIsland({
     return () => {
       if (unlisten) unlisten();
     };
-  }, [loadStories, loadBriefings]);
+  }, [activeView]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Handlers
@@ -677,7 +750,7 @@ export function ExpandedIsland({
       if (report.errors && report.errors.length > 0) {
         setSyncError(`Warning: ${report.errors.length} feeds had timeouts or errors`);
       }
-      await loadArticles(true);
+      await loadArticles(true, true);
       if (activeView === "intelligence" || newCount > 0) {
         await loadStories(true);
       }
@@ -931,7 +1004,7 @@ export function ExpandedIsland({
         const updated = [...cfg.watchlist, sym];
         await dbService.saveWatchlist(updated);
         setQuickAddSymbol("");
-        await loadFinanceQuotes();
+        await loadFinanceQuotes(true);
       }
     } catch {
       // ignore
@@ -1158,7 +1231,7 @@ export function ExpandedIsland({
                       activeView === "intelligence" || activeView === "home"
                         ? handleProcessAiIntelligence
                         : activeView === "finance"
-                        ? loadFinanceQuotes
+                        ? () => loadFinanceQuotes(true)
                         : handleManualSync
                     }
                     className={`rounded-lg transition-all ${
@@ -1658,7 +1731,6 @@ export function ExpandedIsland({
                     aria-pressed={newsRegion === region} onClick={() => {
                       if (newsRegion === region) return;
                       setNewsRegion(region);
-                      void handleManualSync();
                     }}
                     className={`h-6 px-2.5 text-[10px] rounded-lg capitalize ${newsRegion === region ? `${accent.bgSubtle} ${accent.textLight} border ${accent.borderSubtle}` : "text-neutral-400"}`}>
                     {region === "world" ? "World News" : "India News"}
