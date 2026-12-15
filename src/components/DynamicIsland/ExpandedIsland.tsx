@@ -1348,7 +1348,7 @@ export function ExpandedIsland({
             role="alert"
             className="shrink-0 rounded-md border border-amber-500/20 bg-amber-500/[0.06] px-2.5 py-1.5 text-[9px] text-amber-200"
           >
-            Automatic news refresh failed. Cached news is still available. {automaticNewsSyncError}
+            News refresh completed with feed errors. Cached news is still available. {automaticNewsSyncError}
           </div>
         )}
 

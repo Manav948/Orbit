@@ -265,7 +265,7 @@ export function App() {
       const report = await dbService.syncNewsFeeds();
       setAutomaticNewsSyncError(
         report.errors.length > 0
-          ? `Some feeds could not be refreshed (${report.errors.length}).`
+          ? `Some feeds could not be refreshed (${report.errors.length}): ${report.errors.join("; ")}`
           : null,
       );
       setNewsRefreshVersion((version) => version + 1);

@@ -278,6 +278,27 @@ static MIGRATIONS: &[(u32, &str, &str)] = &[
             ('India: Google News India', 'https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en', 'world', 1);
         ",
     ),
+    (
+        10,
+        "replace retired Reuters and Harvard Business feeds",
+        "
+        -- The legacy Reuters endpoint is retired; a current Reuters feed is
+        -- already configured through Google News in migration 4.
+        UPDATE news_sources
+        SET enabled = 0, last_error = NULL
+        WHERE url = 'https://feeds.reuters.com/reuters/worldNews';
+
+        -- The old feeds.hbr.org host no longer resolves. Use Google News' RSS
+        -- search feed to keep delivering recent HBR articles.
+        UPDATE news_sources
+        SET url = 'https://news.google.com/rss/search?q=site%3Ahbr.org&hl=en-US&gl=US&ceid=US:en',
+            last_error = NULL,
+            etag = NULL,
+            last_modified = NULL
+        WHERE name = 'Harvard Business'
+          AND url = 'https://feeds.hbr.org/harvardbusiness';
+        ",
+    ),
 ];
 
 /// Applies any pending migrations to the database.

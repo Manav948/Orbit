@@ -61,17 +61,38 @@ pub async fn fetch_feed(
         }
     }
 
-    let response = match client
-        .get(feed_url)
-        .headers(headers)
-        .timeout(Duration::from_secs(12))
-        .send()
-        .await
-    {
-        Ok(res) => res,
-        Err(err) => {
-            return FeedFetchResult::Error(format!("Network request failed: {err}"));
+    let mut response = None;
+    let mut last_error = String::new();
+    for attempt in 0..3 {
+        match client
+            .get(feed_url)
+            .headers(headers.clone())
+            .timeout(Duration::from_secs(12))
+            .send()
+            .await
+        {
+            Ok(res)
+                if attempt < 2
+                    && (res.status().is_server_error()
+                        || res.status() == reqwest::StatusCode::TOO_MANY_REQUESTS) =>
+            {
+                last_error = format!("Server returned HTTP {}", res.status());
+                tokio::time::sleep(Duration::from_millis(500 * (attempt + 1))).await;
+            }
+            Ok(res) => {
+                response = Some(res);
+                break;
+            }
+            Err(err) => {
+                last_error = format!("Network request failed: {err}");
+                if attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(500 * (attempt + 1))).await;
+                }
+            }
         }
+    }
+    let Some(response) = response else {
+        return FeedFetchResult::Error(last_error);
     };
 
     // Handle HTTP 304 Not Modified
