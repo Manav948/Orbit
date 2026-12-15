@@ -268,6 +268,16 @@ static MIGRATIONS: &[(u32, &str, &str)] = &[
           );
         ",
     ),
+    (
+        9,
+        "add India news RSS sources",
+        "
+        INSERT OR IGNORE INTO news_sources (name, url, category, enabled) VALUES
+            ('India: The Hindu National', 'https://www.thehindu.com/news/national/feeder/default.rss', 'world', 1),
+            ('India: Indian Express', 'https://indianexpress.com/section/india/feed/', 'world', 1),
+            ('India: Google News India', 'https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en', 'world', 1);
+        ",
+    ),
 ];
 
 /// Applies any pending migrations to the database.

@@ -81,6 +81,7 @@ interface ExpandedIslandProps {
 
 type IslandViewMode = "home" | "intelligence" | "assistant" | "briefings" | "finance" | "news" | "storage";
 type NewsFilterCategory = "all" | "world" | "business" | "finance" | "technology" | "ai" | "science" | "cybersecurity";
+type NewsRegion = "world" | "india";
 type ExplanationMode = "simple" | "detailed" | "decision";
 type BriefingType = "morning" | "latest" | "overnight" | "technology" | "finance" | "world";
 type BriefingDuration = "short" | "standard" | "detailed";
@@ -320,6 +321,7 @@ export function ExpandedIsland({
   const [activeView, setActiveView] = useState<IslandViewMode>(startOnStorage ? "storage" : "home");
   const [homeDetail, setHomeDetail] = useState<HomeDetail>("briefing");
   const [newsFilter, setNewsFilter] = useState<NewsFilterCategory>("all");
+  const [newsRegion, setNewsRegion] = useState<NewsRegion>("world");
   const [explanationMode, setExplanationMode] = useState<ExplanationMode>("simple");
 
   // ── Search & Ask Orbit ───────────────────────────────────────────────────
@@ -413,11 +415,16 @@ export function ExpandedIsland({
           ? await dbService.processNewsIntelligence(cat, 30, true)
           : await dbService.getAiStories(cat, sq, sortMode === "importance" ? "importance" : undefined, 20);
 
-        if (data.length === 0 && !forceRefresh) {
+        const inRegion = (story: StoryClusterWithArticles) => newsRegion === "world"
+          ? !story.articles.some((article) => article.publisher?.startsWith("India: "))
+          : story.articles.some((article) => article.publisher?.startsWith("India: "));
+        const regionalData = data.filter(inRegion);
+
+        if (regionalData.length === 0 && !forceRefresh) {
           const processed = await dbService.processNewsIntelligence(cat, 30, false);
-          setStories(processed);
+          setStories(processed.filter(inRegion));
         } else {
-          setStories(data);
+          setStories(regionalData);
         }
       } catch (err) {
         setStoriesError(err instanceof Error ? err.message : "Failed to load AI story clusters.");
@@ -425,7 +432,7 @@ export function ExpandedIsland({
         setIsLoadingStories(false);
       }
     },
-    [newsFilter, searchQuery, sortMode]
+    [newsFilter, newsRegion, searchQuery, sortMode]
   );
 
   const loadArticles = useCallback(
@@ -1254,7 +1261,7 @@ export function ExpandedIsland({
         )}
 
         {/* Global Search Bar (used in Stories, Briefings, News) */}
-        {activeView !== "assistant" && activeView !== "finance" && activeView !== "storage" && (
+        {activeView !== "assistant" && activeView !== "finance" && activeView !== "storage" && activeView !== "intelligence" && (
           <form
             onSubmit={handleQuestionSubmit}
             className="group relative flex items-center bg-background border border-input hover:border-foreground/30 focus-within:border-ring rounded-[6px] px-3 py-1.5 transition-colors duration-150 shrink-0"
@@ -1645,6 +1652,19 @@ export function ExpandedIsland({
         {activeView === "intelligence" && (
           <div className="flex-1 flex flex-col min-h-0 space-y-2">
             <div className="flex items-center justify-between shrink-0 pb-1 gap-2 min-w-0">
+              <div role="group" aria-label="News region" className="flex items-center gap-1 shrink-0">
+                {(["world", "india"] as NewsRegion[]).map((region) => (
+                  <Button key={region} variant={newsRegion === region ? "secondary" : "ghost"} size="xs"
+                    aria-pressed={newsRegion === region} onClick={() => {
+                      if (newsRegion === region) return;
+                      setNewsRegion(region);
+                      void handleManualSync();
+                    }}
+                    className={`h-6 px-2.5 text-[10px] rounded-lg capitalize ${newsRegion === region ? `${accent.bgSubtle} ${accent.textLight} border ${accent.borderSubtle}` : "text-neutral-400"}`}>
+                    {region === "world" ? "World News" : "India News"}
+                  </Button>
+                ))}
+              </div>
               <div className="flex min-w-0 flex-1 items-center space-x-1 overflow-x-auto no-scrollbar">
                 {filterTabs.map((tab) => {
                   const isSelected = newsFilter === tab.id;
