@@ -80,8 +80,17 @@ import type {
   NotificationsPreferences,
 } from "../../types/desktop";
 import { ACCENT_THEMES, type AccentThemeConfig } from "../../utils/accentThemes";
+import SegmentedControl from "../arc/segmented-control/segmented-control";
+import { RadioGroup } from "../arc/radio-group/radio-group";
 
 const WINDOWS_DEFAULT_VOICE_VALUE = "__orbit_windows_default__";
+const ACCENT_OPTION_COLORS: Record<AccentColor, string> = {
+  neutral: "var(--foreground)",
+  amber: "#f59e0b",
+  cyber: "#0ea5e9",
+  emerald: "#10b981",
+  violet: "#8b5cf6",
+};
 
 interface SettingsPageProps {
   onBackToIsland: () => void;
@@ -846,31 +855,19 @@ export function SettingsPage({
             <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 px-3 block">
               Preferences
             </span>
-            <div className="space-y-0.5 pt-1">
-              {navItems.map((item) => {
-                const active = activeTab === item.id;
-                return (
-                  <Button
-                    key={item.id}
-                    variant="ghost"
-                    onClick={() => setActiveTab(item.id)}
-                    data-monochrome-active={active ? "true" : undefined}
-                    className={`w-full flex items-center justify-start gap-2.5 h-7 px-2.5 text-xs rounded-xl transition-all cursor-pointer ${active
-                        ? "border border-current bg-black text-white dark:bg-white dark:text-black font-semibold shadow-xs"
-                        : "text-neutral-400 hover:text-white hover:bg-white/[0.08] hover:ring-1 hover:ring-white/[0.12]"
-                      }`}
-                  >
-                    <span
-                      data-sidebar-icon="true"
-                      data-accentable={active && accent.id !== "neutral" ? "true" : undefined}
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center ${active ? accent.id === "neutral" ? "text-white dark:text-black" : accent.textLight : "text-neutral-400"}`}
-                    >
-                      {item.icon}
-                    </span>
-                    <span className="truncate text-left">{item.label}</span>
-                  </Button>
-                );
-              })}
+            <div className="pt-1">
+              <SegmentedControl
+                label="Settings sections"
+                value={activeTab}
+                onValueChange={(tab) => setActiveTab(tab as SettingsTab)}
+                fullWidth
+                vertical
+                options={navItems.map((item) => ({
+                  value: item.id,
+                  label: item.label,
+                  leading: <span className="flex h-4 w-4 shrink-0 items-center justify-center">{item.icon}</span>,
+                }))}
+              />
             </div>
           </div>
 
@@ -937,22 +934,19 @@ export function SettingsPage({
                         Determine what occurs when clicking the window close button.
                       </span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(["tray", "minimize", "exit"] as CloseBehavior[]).map((mode) => (
-                        <Button
-                          key={mode}
-                          type="button"
-                          variant={preferences.close_behavior === mode ? "secondary" : "outline"}
-                          onClick={() => onSetCloseBehavior(mode)}
-                          className={`h-8 justify-center px-3 text-xs rounded-xl capitalize ${preferences.close_behavior === mode
-                              ? `${accent.bgSubtle} border ${accent.borderSubtle} ${accent.textLight} font-semibold`
-                              : "bg-black/30 border-white/[0.06] text-neutral-400"
-                            }`}
-                        >
-                          {mode === "tray" ? "Hide to Tray" : mode === "minimize" ? "Minimize" : "Exit App"}
-                        </Button>
-                      ))}
-                    </div>
+                    <SegmentedControl
+                      label="Close button behavior"
+                      fullWidth
+                      rounded
+                      value={preferences.close_behavior}
+                      onValueChange={(mode) => onSetCloseBehavior(mode as CloseBehavior)}
+                      options={[
+                        { value: "tray", label: "Hide to Tray" },
+                        { value: "minimize", label: "Minimize" },
+                        { value: "exit", label: "Exit App" },
+                      ]}
+                      className="w-full"
+                    />
                   </Card>
                 </div>
               </div>
@@ -972,55 +966,42 @@ export function SettingsPage({
 
                 <Card className="p-3.5 bg-white/[0.02] border-white/[0.06] rounded-2xl space-y-2.5">
                   <span className="text-xs font-medium text-white block">Theme Mode</span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { id: "dark", label: "Dark", icon: <Moon className="w-3.5 h-3.5" /> },
-                      { id: "light", label: "Light", icon: <Sun className="w-3.5 h-3.5" /> },
-                      { id: "system", label: "System", icon: <Laptop className="w-3.5 h-3.5" /> },
-                    ].map((th) => (
-                      <Button
-                        key={th.id}
-                        type="button"
-                        data-monochrome-active={preferences.theme === th.id ? "true" : undefined}
-                        variant={preferences.theme === th.id ? "secondary" : "outline"}
-                        onClick={() => onSetTheme(th.id as ThemeMode)}
-                        className={`h-8 justify-center px-3 text-xs gap-2 rounded-xl ${preferences.theme === th.id
-                            ? "font-semibold"
-                            : "bg-black/30 border-white/[0.06] text-neutral-400"
-                          }`}
-                      >
-                        {th.icon}
-                        <span>{th.label}</span>
-                      </Button>
-                    ))}
-                  </div>
+                  <SegmentedControl
+                    label="Theme mode"
+                    fullWidth
+                    rounded
+                    value={preferences.theme}
+                    onValueChange={(theme) => onSetTheme(theme as ThemeMode)}
+                    options={[
+                      { value: "dark", label: "Dark", leading: <Moon className="w-3.5 h-3.5" /> },
+                      { value: "light", label: "Light", leading: <Sun className="w-3.5 h-3.5" /> },
+                      { value: "system", label: "System", leading: <Laptop className="w-3.5 h-3.5" /> },
+                    ]}
+                    className="w-full"
+                  />
                 </Card>
 
                 <Card className="p-3.5 bg-white/[0.02] border-white/[0.06] rounded-2xl space-y-2.5">
-                  <span className="text-xs font-medium text-white block">Accent Palette</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(Object.keys(ACCENT_THEMES) as AccentColor[]).map((colKey) => {
-                      const themeObj = ACCENT_THEMES[colKey];
-                      const isSelected = preferences.accent_color === colKey;
-                      return (
-                        <Button
-                          key={colKey}
-                          type="button"
-                          data-accentable={isSelected && colKey !== "neutral" ? "true" : undefined}
-                          variant={isSelected ? "secondary" : "outline"}
-                          onClick={() => onSetAccentColor(colKey)}
-                          className={`h-9 justify-start px-3 text-xs gap-2.5 rounded-xl cursor-pointer ${isSelected
-                              ? `${themeObj.bgSubtle} border ${themeObj.borderActive} ${themeObj.textLight} font-semibold`
-                              : "bg-black/30 border-white/[0.06] text-neutral-400 hover:text-white"
-                            }`}
-                        >
-                          <span className={`w-3 h-3 rounded-full ${themeObj.dot}`} />
-                          <span className="flex-1 text-left">{themeObj.name}</span>
-                          {isSelected && <Check className="w-3.5 h-3.5" />}
-                        </Button>
-                      );
-                    })}
-                  </div>
+                  <RadioGroup
+                    label="Accent Palette"
+                    value={preferences.accent_color}
+                    onValueChange={(value) => onSetAccentColor(value as AccentColor)}
+                    columns={2}
+                    options={(Object.keys(ACCENT_THEMES) as AccentColor[]).map((color) => ({
+                      value: color,
+                      label: ACCENT_THEMES[color].name,
+                      color: ACCENT_OPTION_COLORS[color],
+                      leading: (
+                        <span
+                          className="h-3.5 w-3.5 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]"
+                          style={{ backgroundColor: ACCENT_OPTION_COLORS[color] }}
+                        />
+                      ),
+                      trailing: preferences.accent_color === color
+                        ? <Check className="h-4 w-4" strokeWidth={2.5} />
+                        : undefined,
+                    }))}
+                  />
                 </Card>
               </div>
             )}

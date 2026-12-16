@@ -7,11 +7,12 @@ import {
   HardDrive,
   LoaderCircle,
   RefreshCw,
-  ShieldCheck,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import UsageMeter from "./arc/usage-meter/usage-meter";
+import styles from "./storage-analyzer.module.css";
 import {
   storageService,
   type DriveUsage,
@@ -69,59 +70,41 @@ function categoryClass(file: LargeFile): string {
 
 function DriveCard({ drive }: { drive: DriveUsage }) {
   const usedBytes = Math.max(0, drive.total_bytes - drive.free_bytes);
-  const usedPercent =
-    drive.total_bytes > 0 ? Math.min(100, (usedBytes / drive.total_bytes) * 100) : 0;
+  const bytesPerUnit = drive.total_bytes >= 1024 ** 4 ? 1024 ** 4 : 1024 ** 3;
+  const unit = bytesPerUnit === 1024 ** 4 ? "TB" : "GB";
+  const driveLetter = drive.name.match(/[a-z]:/i)?.[0] ?? drive.name;
+  const isSystemDrive = driveLetter.toUpperCase() === "C:";
 
   return (
-    <Card className="group min-w-0 gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 ring-0 transition-all duration-200 hover:-translate-y-0.5 hover:border-white/[0.16] hover:bg-white/[0.05] hover:shadow-lg">
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
-            style={{ backgroundColor: "rgb(var(--selected-accent, 14 165 233) / 0.12)" }}
-          >
-            <HardDrive aria-hidden="true" className="h-4 w-4 text-sky-300" />
+    <Card className={`group ${styles.glassCard} min-w-0 gap-2 rounded-xl border border-white/[0.06] bg-transparent px-3 py-3 ring-0 transition-colors duration-200 hover:border-white/[0.10]`}>
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center text-neutral-400">
+            <HardDrive aria-hidden="true" className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-white" title={drive.name}>
-              {drive.name}
-            </p>
-            <p className="text-[10px] text-neutral-500">
-              {Math.round(usedPercent)}% used
-            </p>
+            <p className="truncate text-sm font-semibold text-white" title={drive.name}>{driveLetter} drive</p>
+            <p className="text-[11px] text-neutral-500">{isSystemDrive ? "Windows system" : "Fixed storage"}</p>
           </div>
         </div>
-        <div className="shrink-0 text-right">
-          <p className="text-xs font-semibold tabular-nums text-neutral-200">
-            {formatBytes(drive.free_bytes)}
-          </p>
-          <p className="text-[10px] text-neutral-500">available</p>
-        </div>
+        <span className="shrink-0 text-[10px] tabular-nums text-neutral-500">
+          {formatBytes(drive.total_bytes)} total
+        </span>
       </div>
-      <div
-        aria-label={`${drive.name}: ${Math.round(usedPercent)}% used`}
-        aria-valuemax={100}
-        aria-valuemin={0}
-        aria-valuenow={Math.round(usedPercent)}
-        aria-valuetext={`${formatBytes(usedBytes)} used, ${formatBytes(drive.free_bytes)} available of ${formatBytes(drive.total_bytes)}`}
-        role="progressbar"
-        className="relative h-2.5 overflow-hidden rounded-full bg-white/[0.08] ring-1 ring-white/[0.05]"
-        style={{ backgroundColor: "rgb(var(--selected-accent, 14 165 233) / 0.10)" }}
-      >
-        <div
-          className="h-full rounded-full transition-all duration-700 ease-out group-hover:brightness-125 group-hover:saturate-150"
-          style={{
-            width: `${usedPercent}%`,
-            backgroundImage:
-              "linear-gradient(90deg, rgb(var(--selected-accent, 14 165 233) / 0.72), var(--accent-text, #38bdf8) 58%, rgb(var(--selected-accent, 14 165 233) / 0.95))",
-            boxShadow: "0 0 12px rgb(var(--selected-accent, 14 165 233) / 0.35)",
-          }}
+      {drive.total_bytes > 0 ? (
+        <UsageMeter
+          label="Space used"
+          segments={[{ id: "used", label: "Used", value: usedBytes / bytesPerUnit }]}
+          limit={drive.total_bytes / bytesPerUnit}
+          unit={unit}
+          decimals={1}
+          compact
         />
-      </div>
-      <div className="flex justify-between gap-2 text-[10px] text-neutral-500">
-        <span className="truncate">{formatBytes(usedBytes)} used</span>
-        <span className="shrink-0">{formatBytes(drive.total_bytes)} total</span>
-      </div>
+      ) : (
+        <p className="rounded-xl bg-white/[0.03] px-3 py-4 text-center text-xs text-neutral-500">
+          Capacity details are unavailable for this drive.
+        </p>
+      )}
     </Card>
   );
 }
@@ -158,96 +141,62 @@ export function StorageAnalyzer({
   const visibleDrives = report?.drives ?? drives;
 
   return (
-    <div className="w-full space-y-4 pb-2 animate-in fade-in duration-150">
-      <header className="space-y-2">
+    <div className={`${styles.page} w-full space-y-4 pb-2 animate-in fade-in duration-150`}>
+      <header className="space-y-1">
         <Button
           type="button"
           variant="ghost"
           size="xs"
           onClick={onBackToHome}
-          className="-ml-2 h-7 gap-1.5 px-2 text-xs text-neutral-400 hover:text-white"
+          className="-ml-2 mb-1 h-6 gap-1.5 px-2 text-[11px] text-neutral-400 hover:text-white"
         >
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-          Home
+          Back to Home
         </Button>
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-white">Storage analyzer</h2>
-          <p className="mt-1 text-xs leading-relaxed text-neutral-400">
-            See drive capacity and find what is using space on C:.
-          </p>
-        </div>
+        <h2 className="text-lg font-semibold tracking-tight text-white">Storage</h2>
+        <p className="text-xs leading-relaxed text-neutral-400">
+          Monitor drive capacity and inspect large files on C:.
+        </p>
       </header>
 
-      <Card
-        className="gap-3 overflow-hidden rounded-2xl border bg-white/[0.03] p-4 ring-0"
-        style={{
-          borderColor: "rgb(var(--selected-accent, 14 165 233) / 0.22)",
-          backgroundImage:
-            "linear-gradient(125deg, rgb(var(--selected-accent, 14 165 233) / 0.14), rgb(255 255 255 / 0.025) 55%, rgb(var(--selected-accent, 14 165 233) / 0.06))",
-        }}
-      >
-        <div className="flex items-start gap-3">
-          <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-            style={{ backgroundColor: "rgb(var(--selected-accent, 14 165 233) / 0.14)" }}
-          >
-            <ShieldCheck aria-hidden="true" className="h-5 w-5 text-emerald-300" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-semibold text-white">A safe, read-only overview</h3>
-            <p className="mt-1 text-xs leading-relaxed text-neutral-300">
-              Orbit checks file metadata only. It won’t open or delete files, and a large file
-              isn’t automatically junk.
-            </p>
-          </div>
-        </div>
-        <Button
-          type="button"
-          onClick={onAnalyze}
-          disabled={isScanning}
-          className="h-9 w-full gap-2 rounded-xl bg-sky-400 text-xs font-semibold text-slate-950 hover:bg-sky-300 focus-visible:ring-sky-300/50"
-        >
-          {isScanning ? (
-            <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" />
-          ) : (
-            <RefreshCw aria-hidden="true" className="h-4 w-4" />
-          )}
-          {isScanning ? "Scanning C: drive…" : report ? "Scan C: again" : "Analyze C: drive"}
-        </Button>
-      </Card>
-
-      <section className="space-y-2.5" aria-labelledby="drive-capacity-heading">
-        <div className="flex items-end justify-between gap-3">
+      <section className="space-y-3" aria-labelledby="drive-capacity-heading">
+        <div className="flex items-center justify-between gap-3">
           <div>
             <h3 id="drive-capacity-heading" className="text-sm font-semibold text-white">
               Drive capacity
             </h3>
-            <p className="mt-0.5 text-[11px] text-neutral-500">Space available on fixed drives</p>
+            <p className="mt-0.5 text-[11px] text-neutral-500">
+              {visibleDrives.length ? `${visibleDrives.length} fixed ${visibleDrives.length === 1 ? "drive" : "drives"}` : "Local fixed storage"}
+            </p>
           </div>
-          {isLoadingDrives && (
-            <LoaderCircle
-              aria-label="Loading drive capacity"
-              className="mb-0.5 h-4 w-4 animate-spin text-neutral-500"
-            />
-          )}
+          <Button
+            type="button"
+            size="xs"
+            onClick={onAnalyze}
+            disabled={isScanning}
+            className="h-8 shrink-0 gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 text-[11px] font-medium text-neutral-200 shadow-sm hover:bg-white/[0.1] dark:border-white dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+          >
+            {isScanning ? <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
+            {isScanning ? "Scanning C:" : report ? "Scan again" : "Analyze C:"}
+          </Button>
         </div>
         {visibleDrives.length > 0 ? (
-          <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 min-[540px]:grid-cols-2">
             {visibleDrives.map((drive) => (
               <DriveCard key={drive.name} drive={drive} />
             ))}
           </div>
         ) : isLoadingDrives ? (
-          <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2" aria-hidden="true">
+          <div className="grid grid-cols-1 gap-2.5 min-[540px]:grid-cols-2" aria-hidden="true">
             {[0, 1].map((item) => (
               <div
                 key={item}
-                className="h-[104px] animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.03]"
+                className="h-[224px] animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.03]"
               />
             ))}
           </div>
         ) : (
-          <p className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-3 text-xs text-neutral-400">
+          <p className="rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-6 text-center text-xs text-neutral-400">
             Drive capacity is unavailable.
           </p>
         )}
@@ -278,7 +227,7 @@ export function StorageAnalyzer({
 
       {report && !isScanning && (
         <>
-          <Card className="gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 ring-0">
+          <Card className={`${styles.glassCard} gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 ring-0`}>
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-400/10">
                 <FileSearch aria-hidden="true" className="h-4 w-4 text-violet-300" />
@@ -295,19 +244,19 @@ export function StorageAnalyzer({
               </Badge>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <div className="min-w-0 rounded-xl bg-black/20 p-2.5">
+              <div className={`${styles.glassInset} min-w-0 rounded-xl p-2.5`}>
                 <span className="block text-[10px] leading-snug text-neutral-500">Scanned size</span>
                 <span className="mt-1 block truncate text-xs font-semibold tabular-nums text-neutral-200">
                   {formatBytes(report.scanned_bytes)}
                 </span>
               </div>
-              <div className="min-w-0 rounded-xl bg-black/20 p-2.5">
+              <div className={`${styles.glassInset} min-w-0 rounded-xl p-2.5`}>
                 <span className="block text-[10px] leading-snug text-neutral-500">Browser data</span>
                 <span className="mt-1 block truncate text-xs font-semibold tabular-nums text-violet-300">
                   {formatBytes(report.browser_profile_bytes)}
                 </span>
               </div>
-              <div className="min-w-0 rounded-xl bg-black/20 p-2.5">
+              <div className={`${styles.glassInset} min-w-0 rounded-xl p-2.5`}>
                 <span className="block text-[10px] leading-snug text-neutral-500">Cache estimate</span>
                 <span className="mt-1 block truncate text-xs font-semibold tabular-nums text-sky-300">
                   {formatBytes(report.browser_cache_bytes)}
@@ -320,7 +269,7 @@ export function StorageAnalyzer({
             </p>
           </Card>
 
-          <Card className="gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 ring-0">
+          <Card className={`${styles.glassCard} gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 ring-0`}>
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400/10">
                 <Folder aria-hidden="true" className="h-4 w-4 text-amber-300" />
@@ -335,7 +284,7 @@ export function StorageAnalyzer({
                 report.large_folders.slice(0, 10).map((folder) => (
                   <div
                     key={folder.path}
-                    className="flex min-w-0 items-center justify-between gap-3 rounded-xl bg-black/20 px-2.5 py-2"
+                    className={`${styles.glassInset} flex min-w-0 items-center justify-between gap-3 rounded-xl px-2.5 py-2`}
                   >
                     <span
                       className="min-w-0 truncate font-mono text-[10px] text-neutral-300"
@@ -359,7 +308,7 @@ export function StorageAnalyzer({
             </p>
           </Card>
 
-          <Card className="gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 ring-0">
+          <Card className={`${styles.glassCard} gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 ring-0`}>
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-400/10">
                 <FileSearch aria-hidden="true" className="h-4 w-4 text-sky-300" />
@@ -374,7 +323,7 @@ export function StorageAnalyzer({
                 report.large_files.slice(0, 15).map((file) => (
                   <div
                     key={file.path}
-                    className="flex min-w-0 items-center justify-between gap-3 rounded-xl bg-black/20 px-2.5 py-2"
+                    className={`${styles.glassInset} flex min-w-0 items-center justify-between gap-3 rounded-xl px-2.5 py-2`}
                   >
                     <div className="min-w-0">
                       <p
@@ -403,7 +352,7 @@ export function StorageAnalyzer({
             </div>
           </Card>
 
-          <Card className="gap-2 rounded-xl border border-amber-400/15 bg-amber-500/[0.05] p-3 ring-0">
+          <Card className={`${styles.glassCard} ${styles.glassWarning} gap-2 rounded-xl border border-amber-400/15 bg-amber-500/[0.05] p-3 ring-0`}>
             <div className="flex items-start gap-2.5">
               <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               <div>

@@ -39,6 +39,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -1188,34 +1189,20 @@ export function ExpandedIsland({
           <Separator orientation="vertical" className="h-3.5 bg-white/[0.1]" />
 
           {/* Utility and content views */}
-          <div className="flex items-center space-x-0.5 bg-background p-0.5 rounded-[6px] border border-border">
-            {[
-              { id: "home" as IslandViewMode, label: "Home", icon: <Activity className="w-2.5 h-2.5" /> },
-              { id: "intelligence" as IslandViewMode, label: "AI Stories", icon: <Sparkles className="w-2.5 h-2.5" /> },
-              { id: "assistant" as IslandViewMode, label: "Assistant", icon: <Bot className="w-2.5 h-2.5" /> },
-              { id: "briefings" as IslandViewMode, label: "Briefings", icon: <BookOpen className="w-2.5 h-2.5" /> },
-              { id: "finance" as IslandViewMode, label: "Markets", icon: <TrendingUp className="w-2.5 h-2.5 text-emerald-400" /> },
-              { id: "news" as IslandViewMode, label: "Dispatches", icon: <Radio className="w-2.5 h-2.5" /> },
-            ].map((tab) => {
-              const active = activeView === tab.id;
-              return (
-                <Button
-                  key={tab.id}
-                  variant={active ? "secondary" : "ghost"}
-                  size="xs"
-                  onClick={() => setActiveView(tab.id)}
-                  className={`h-5 px-2 text-[10px] rounded-lg gap-1 ${
-                    active
-                      ? "bg-secondary text-secondary-foreground border border-border font-medium"
-                        : "text-neutral-400 hover:text-white"
-                  }`}
-                >
-                  <span className={active ? accent.text : "text-muted-foreground"}>{tab.icon}</span>
-                  <span>{tab.label}</span>
-                </Button>
-              );
-            })}
-          </div>
+          <SegmentedControl
+            label="Main views"
+            compact
+            value={activeView}
+            onValueChange={(view) => setActiveView(view as IslandViewMode)}
+            options={[
+              { value: "home", label: "Home", leading: <Activity className="w-2.5 h-2.5" /> },
+              { value: "intelligence", label: "AI Stories", leading: <Sparkles className="w-2.5 h-2.5" /> },
+              { value: "assistant", label: "Assistant", leading: <Bot className="w-2.5 h-2.5" /> },
+              { value: "briefings", label: "Briefings", leading: <BookOpen className="w-2.5 h-2.5" /> },
+              { value: "finance", label: "Markets", leading: <TrendingUp className="w-2.5 h-2.5 text-emerald-400" /> },
+              { value: "news", label: "Dispatches", leading: <Radio className="w-2.5 h-2.5" /> },
+            ]}
+          />
         </div>
 
         {/* Header Right Actions */}

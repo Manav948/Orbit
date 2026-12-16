@@ -1,0 +1,46 @@
+.root { display: inline-flex; min-width: 0; max-width: 100%; flex-shrink: 1; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); }
+/* The track owns the stacking context so the gliding highlight passes under every label, not over earlier ones. */
+.track { --fade-start: 0px; --fade-end: 0px; isolation: isolate; display: flex; min-width: 0; gap: 0; overflow-x: auto; overscroll-behavior-x: contain; padding: 0; border-radius: inherit; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent); }
+.track::-webkit-scrollbar { display: none; }
+.track[data-fade-start] { --fade-start: 20px; }
+.track[data-fade-end] { --fade-end: 20px; }
+/* Items never scale or change weight; only the highlight travels and the label color follows it. */
+.button { position: relative; flex: 0 0 auto; min-height: var(--control-height-sm); border: 0; border-radius: 0; padding: 0 12px; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color var(--duration-fast) var(--ease-standard); }
+.button + .button::before { position: absolute; top: 22%; bottom: 22%; left: 0; width: 1px; background: var(--border); content: ""; }
+.button[aria-pressed="true"]::before, .button[aria-pressed="true"] + .button::before { opacity: 0; }
+@media (hover: hover) and (pointer: fine) { .button:hover { color: var(--foreground); } }
+.button:active, .button[aria-pressed="true"] { color: #fff; }
+.button:focus-visible { z-index: 2; outline: 2px solid var(--ring); outline-offset: 1px; }
+.selection { position: absolute; z-index: -1; inset: 0; border: 0; border-radius: 0; background: #171719; box-shadow: none; }
+html[data-theme="dark"] .root .button[aria-pressed="true"] { color: #111214; }
+html[data-theme="dark"] .root .selection { background: #fff; }
+.button:first-child .selection { border-top-left-radius: calc(var(--radius-control) - 1px); border-bottom-left-radius: calc(var(--radius-control) - 1px); }
+.button:last-child .selection { border-top-right-radius: calc(var(--radius-control) - 1px); border-bottom-right-radius: calc(var(--radius-control) - 1px); }
+.label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
+/* fullWidth: the frame fills its container and the segments share it equally. A segment never shrinks below its label, so a crowded row still scrolls. */
+.root[data-full-width] { display: flex; width: 100%; }
+.root[data-full-width] .track { flex: 1; }
+.root[data-full-width] .button { flex: 1 1 0; min-width: max-content; }
+.root[data-compact] { border-radius: 8px; box-shadow: none; }
+.root[data-compact] .track { gap: 0; padding: 0; }
+.root[data-compact] .button { min-height: 28px; padding: 0 10px; font-size: 10px; }
+.root[data-compact] .button:hover:not([aria-pressed="true"]) { background: rgb(0 0 0 / 3%); }
+.root[data-compact] .button:focus-visible { z-index: 2; outline: 2px solid var(--ring); outline-offset: 1px; }
+.root[data-compact] .label { gap: 5px; }
+.root[data-rounded] { border-radius: 12px; }
+.root[data-rounded] .track { gap: 2px; padding: 4px; }
+.root[data-rounded] .button { min-height: 36px; border-radius: 9px; padding-inline: 14px; }
+.root[data-rounded] .button:hover:not([aria-pressed="true"]) { background: rgb(127 127 127 / 8%); }
+.root[data-rounded] .button + .button::before { display: none; }
+.root[data-rounded] .selection { border-radius: 9px; }
+.root[data-rounded] .button:first-child .selection,
+.root[data-rounded] .button:last-child .selection { border-radius: 9px; }
+.root[data-vertical] { display: flex; width: 100%; border: 0; border-radius: 0; background: transparent; }
+.root[data-vertical] .track { flex-direction: column; gap: 3px; padding: 0; overflow-y: auto; mask-image: none; -webkit-mask-image: none; }
+.root[data-vertical] .button { display: flex; align-items: center; flex: 0 0 auto; width: 100%; min-width: 0; min-height: 34px; justify-content: flex-start; border-radius: 9px; padding: 0 10px; text-align: left; }
+.root[data-vertical] .button:hover:not([aria-pressed="true"]) { background: rgb(127 127 127 / 8%); }
+.root[data-vertical] .button + .button::before { display: none; }
+.root[data-vertical] .selection { border-radius: 9px; }
+.root[data-vertical] .label { width: 100%; gap: 10px; }
+@media (max-width: 380px) { .button { padding: 0 10px; } }
+@media (prefers-reduced-motion: reduce) { .button { transition: none; } }
