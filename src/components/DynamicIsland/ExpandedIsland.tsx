@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -1927,17 +1928,21 @@ export function ExpandedIsland({
                 </Button>
 
                 {conversations.length > 0 && (
-                  <select
-                    value={activeConversationId || ""}
-                    onChange={(e) => handleSelectConversation(Number(e.target.value))}
-                    className="h-6 text-[10px] bg-black/60 border border-white/[0.1] rounded-lg px-2 text-neutral-300 max-w-[200px] truncate focus:outline-none"
+                  <Select
+                    value={activeConversationId ? String(activeConversationId) : ""}
+                    onValueChange={(value) => {
+                      if (value !== null) handleSelectConversation(Number(value));
+                    }}
                   >
+                    <SelectTrigger className="h-6 max-w-[200px] rounded-lg border-white/[0.1] bg-black/60 px-2 text-[10px] text-neutral-300">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="start" className="border-border bg-popover text-popover-foreground">
                     {conversations.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.title}
-                      </option>
+                      <SelectItem key={c.id} value={String(c.id)}>{c.title}</SelectItem>
                     ))}
-                  </select>
+                    </SelectContent>
+                  </Select>
                 )}
               </div>
 
@@ -2152,15 +2157,21 @@ export function ExpandedIsland({
               </div>
 
               <div className="flex items-center space-x-1.5 shrink-0">
-                <select
+                <Select
                   value={selectedBriefingLength}
-                  onChange={(e) => setSelectedBriefingLength(e.target.value as BriefingDuration)}
-                  className="h-6 text-[10px] bg-black/60 border border-white/[0.1] rounded-lg px-2 text-neutral-300 focus:outline-none"
+                  onValueChange={(value) => {
+                    if (value !== null) setSelectedBriefingLength(value as BriefingDuration);
+                  }}
                 >
-                  <option value="short">Short (2m)</option>
-                  <option value="standard">Standard (5m)</option>
-                  <option value="detailed">Detailed (10m)</option>
-                </select>
+                  <SelectTrigger className="h-6 rounded-lg border-white/[0.1] bg-black/60 px-2 text-[10px] text-neutral-300">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="border-border bg-popover text-popover-foreground">
+                    <SelectItem value="short">Short (2m)</SelectItem>
+                    <SelectItem value="standard">Standard (5m)</SelectItem>
+                    <SelectItem value="detailed">Detailed (10m)</SelectItem>
+                  </SelectContent>
+                </Select>
 
                 <Button
                   size="xs"
@@ -2500,16 +2511,23 @@ export function ExpandedIsland({
             <div className="flex items-center justify-between shrink-0 gap-2">
               <div className="flex items-center space-x-1.5">
                 {publishers.length > 0 && (
-                  <select
+                  <Select
                     value={publisherFilter}
-                    onChange={(e) => setPublisherFilter(e.target.value)}
-                    className="h-6 text-[9px] bg-black/60 border border-white/[0.1] rounded-lg px-2 text-neutral-300 focus:outline-none max-w-[130px]"
+                    onValueChange={(value) => {
+                      if (value !== null) setPublisherFilter(value);
+                    }}
                   >
-                    <option value="all">All Publishers</option>
-                    {publishers.map((p) => (
-                      <option key={p} value={p}>{p}</option>
-                    ))}
-                  </select>
+                    <SelectTrigger className="h-6 max-w-[130px] rounded-lg border-white/[0.1] bg-black/60 px-2 text-[9px] text-neutral-300">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="start" className="border-border bg-popover text-popover-foreground">
+                      <SelectItem value="all" className="text-[10px]">All Publishers</SelectItem>
+                      <SelectSeparator />
+                      {publishers.map((p) => (
+                        <SelectItem key={p} value={p} className="text-[10px]">{p}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
 
                 <div className="flex items-center space-x-0.5 bg-black/40 p-0.5 rounded-lg border border-white/[0.06]">

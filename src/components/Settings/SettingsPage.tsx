@@ -38,6 +38,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   dbService,
   type DbStats,
@@ -79,6 +80,8 @@ import type {
   NotificationsPreferences,
 } from "../../types/desktop";
 import { ACCENT_THEMES, type AccentThemeConfig } from "../../utils/accentThemes";
+
+const WINDOWS_DEFAULT_VOICE_VALUE = "__orbit_windows_default__";
 
 interface SettingsPageProps {
   onBackToIsland: () => void;
@@ -1183,18 +1186,24 @@ export function SettingsPage({
                       className="h-8 text-xs bg-black/50 border-white/[0.08] rounded-xl text-neutral-200"
                     />
                     <div className="flex gap-2">
-                      <select
+                      <Select
                         value={newSourceCategory}
-                        onChange={(e) => setNewSourceCategory(e.target.value)}
-                        className="h-8 text-xs bg-black/60 border border-white/[0.08] rounded-xl px-2 text-neutral-200 flex-1"
+                        onValueChange={(value) => {
+                          if (value !== null) setNewSourceCategory(value);
+                        }}
                       >
-                        <option value="world">World</option>
-                        <option value="technology">Technology</option>
-                        <option value="ai">AI</option>
-                        <option value="finance">Finance</option>
-                        <option value="business">Business</option>
-                        <option value="science">Science</option>
-                      </select>
+                        <SelectTrigger className="h-8 min-w-0 flex-1 rounded-xl border-white/[0.08] bg-black/60 px-2 text-xs text-neutral-200">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="border-border bg-popover text-popover-foreground">
+                          <SelectItem value="world">World</SelectItem>
+                          <SelectItem value="technology">Technology</SelectItem>
+                          <SelectItem value="ai">AI</SelectItem>
+                          <SelectItem value="finance">Finance</SelectItem>
+                          <SelectItem value="business">Business</SelectItem>
+                          <SelectItem value="science">Science</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <Button
                         type="submit"
                         disabled={isAddingSource || !newSourceName.trim() || !newSourceUrl.trim()}
@@ -1384,28 +1393,32 @@ export function SettingsPage({
                       <label className="text-[11px] font-medium text-neutral-300 block">
                         Select Model for {selectedProvider.toUpperCase()}
                       </label>
-                      <select
+                      <Select
                         value={providerModels[selectedProvider] || ""}
-                        onChange={(e) =>
-                          setProviderModels({
-                            ...providerModels,
-                            [selectedProvider]: e.target.value,
-                          })
-                        }
-                        className="w-full h-8 text-xs bg-black/60 border border-white/[0.08] rounded-xl px-2.5 text-neutral-200 focus:outline-none"
+                        onValueChange={(value) => {
+                          if (value !== null) {
+                            setProviderModels({
+                              ...providerModels,
+                              [selectedProvider]: value,
+                            });
+                          }
+                        }}
                       >
+                        <SelectTrigger className="h-8 w-full rounded-xl border-white/[0.08] bg-black/60 px-2.5 text-xs text-neutral-200">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="start" className="border-border bg-popover text-popover-foreground">
                         {multiAiConfig?.providers
                           .find((p) => p.id === selectedProvider)
                           ?.available_models.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
+                            <SelectItem key={m} value={m}>{m}</SelectItem>
                           )) || (
-                            <option value={providerModels[selectedProvider]}>
+                            <SelectItem value={providerModels[selectedProvider]}>
                               {providerModels[selectedProvider]}
-                            </option>
+                            </SelectItem>
                           )}
-                      </select>
+                        </SelectContent>
+                      </Select>
                     </div>
 
                     {/* Actions */}
@@ -1528,38 +1541,47 @@ export function SettingsPage({
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-medium text-neutral-300 block">Voice used for all Orbit speech</label>
-                    <select
-                      value={selectedVoiceUri}
-                      onChange={(e) => {
-                        setSelectedVoiceUri(e.target.value);
-                        ttsService.setVoice(e.target.value);
+                    <Select
+                      value={selectedVoiceUri || WINDOWS_DEFAULT_VOICE_VALUE}
+                      onValueChange={(value) => {
+                        if (value === null) return;
+                        const voiceUri = value === WINDOWS_DEFAULT_VOICE_VALUE ? "" : value;
+                        setSelectedVoiceUri(voiceUri);
+                        ttsService.setVoice(voiceUri);
                       }}
-                      className="w-full h-8 text-xs bg-black/60 border border-white/[0.08] rounded-xl px-2.5 text-neutral-200 focus:outline-none"
                     >
+                      <SelectTrigger className="h-8 w-full rounded-xl border-white/[0.08] bg-black/60 px-2.5 text-xs text-neutral-200">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent align="start" className="border-border bg-popover text-popover-foreground">
                       {selectedVoiceUri
                         && selectedVoiceUri !== WARM_FRIENDLY_VOICE_URI
                         && !selectedVoiceUri.startsWith("custom:")
-                        && <option value={selectedVoiceUri}>Current Windows voice</option>}
-                      {!warmFriendlyVoiceInstalled && (
-                        <option value="">Windows default (until Warm Friendly is installed)</option>
+                        && <SelectItem value={selectedVoiceUri}>Current Windows voice</SelectItem>}
+                      {(!warmFriendlyVoiceInstalled || !selectedVoiceUri) && (
+                        <SelectItem value={WINDOWS_DEFAULT_VOICE_VALUE}>
+                          {warmFriendlyVoiceInstalled ? "Windows default" : "Windows default (until Warm Friendly is installed)"}
+                        </SelectItem>
                       )}
-                      <option value={WARM_FRIENDLY_VOICE_URI} disabled={!warmFriendlyVoiceInstalled}>
+                      <SelectItem value={WARM_FRIENDLY_VOICE_URI} disabled={!warmFriendlyVoiceInstalled}>
                         Warm Friendly (local AI voice)
-                      </option>
+                      </SelectItem>
                       {customVoices.length > 0 && (
-                        <optgroup label="Custom voices">
+                        <SelectGroup>
+                          <SelectLabel>Custom voices</SelectLabel>
                           {customVoices.map((profile) => (
-                            <option
+                            <SelectItem
                               key={profile.id}
                               value={`custom:${profile.id}`}
                               disabled={!voiceEngineInstalled}
                             >
                               {profile.name}{profile.builtIn ? " (bundled sample)" : ""}
-                            </option>
+                            </SelectItem>
                           ))}
-                        </optgroup>
+                        </SelectGroup>
                       )}
-                    </select>
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <div className="space-y-2 rounded-xl border border-amber-400/20 bg-amber-400/[0.04] p-3">

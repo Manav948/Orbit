@@ -299,6 +299,37 @@ static MIGRATIONS: &[(u32, &str, &str)] = &[
           AND url = 'https://feeds.hbr.org/harvardbusiness';
         ",
     ),
+    (
+        11,
+        "replace blocked Economist RSS feed",
+        "
+        -- The Economist feed returns HTTP 403 to Orbit's direct requests.
+        -- Use Google News RSS to keep the publisher's articles available.
+        UPDATE news_sources
+        SET enabled = 0,
+            last_error = NULL,
+            etag = NULL,
+            last_modified = NULL
+        WHERE name = 'The Economist'
+          AND url = 'https://www.economist.com/rss/the_world_this_week_rss.xml'
+          AND EXISTS (
+              SELECT 1 FROM news_sources
+              WHERE url = 'https://news.google.com/rss/search?q=site%3Aeconomist.com&hl=en-US&gl=US&ceid=US:en'
+          );
+
+        UPDATE news_sources
+        SET url = 'https://news.google.com/rss/search?q=site%3Aeconomist.com&hl=en-US&gl=US&ceid=US:en',
+            last_error = NULL,
+            etag = NULL,
+            last_modified = NULL
+        WHERE name = 'The Economist'
+          AND url = 'https://www.economist.com/rss/the_world_this_week_rss.xml'
+          AND NOT EXISTS (
+              SELECT 1 FROM news_sources
+              WHERE url = 'https://news.google.com/rss/search?q=site%3Aeconomist.com&hl=en-US&gl=US&ceid=US:en'
+          );
+        ",
+    ),
 ];
 
 /// Applies any pending migrations to the database.
