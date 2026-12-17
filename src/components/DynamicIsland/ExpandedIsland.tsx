@@ -1199,7 +1199,7 @@ export function ExpandedIsland({
               { value: "intelligence", label: "AI Stories", leading: <Sparkles className="w-2.5 h-2.5" /> },
               { value: "assistant", label: "Assistant", leading: <Bot className="w-2.5 h-2.5" /> },
               { value: "briefings", label: "Briefings", leading: <BookOpen className="w-2.5 h-2.5" /> },
-              { value: "finance", label: "Markets", leading: <TrendingUp className="w-2.5 h-2.5 text-emerald-400" /> },
+              { value: "finance", label: "Markets", leading: <TrendingUp className="w-2.5 h-2.5" /> },
               { value: "news", label: "Dispatches", leading: <Radio className="w-2.5 h-2.5" /> },
             ]}
           />
@@ -1292,7 +1292,7 @@ export function ExpandedIsland({
       <CardContent className="px-5 py-3 flex-1 flex flex-col space-y-2 overflow-hidden min-h-0">
 
         {/* Top greeting header (in non-assistant modes) */}
-        {activeView !== "assistant" && activeView !== "storage" && (
+        {activeView !== "assistant" && activeView !== "storage" && activeView !== "finance" && (
           <div className="flex items-center justify-between shrink-0">
             <div className="space-y-0">
               <p className="text-[9px] text-neutral-500 uppercase tracking-widest">{getTodayLabel()}</p>
@@ -1630,16 +1630,17 @@ export function ExpandedIsland({
                     key={tool.id}
                     type="button"
                     onClick={tool.action}
-                    className={`group flex h-[54px] min-w-0 items-start gap-2 rounded-[6px] border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                    aria-pressed={selected}
+                    className={`group flex h-[60px] min-w-0 items-start gap-2.5 rounded-[6px] border px-3 py-2.5 text-left transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring ${
                       selected
-                        ? "border-foreground/40 bg-secondary"
-                          : "border-border bg-card hover:border-foreground/30 hover:bg-accent"
+                        ? "border-foreground/35 bg-background ring-1 ring-foreground/10"
+                        : "border-border bg-card hover:border-foreground/30 hover:bg-secondary"
                     }`}
                   >
                     <span className={`mt-0.5 shrink-0 ${selected ? accent.text : "text-muted-foreground"}`}>{tool.icon}</span>
                     <span className="min-w-0">
-                        <span className="block truncate text-[10px] font-medium text-foreground">{tool.title}</span>
-                        <span className="mt-0.5 block truncate text-[8px] text-muted-foreground">{tool.detail}</span>
+                        <span className="block truncate text-xs font-medium text-foreground">{tool.title}</span>
+                        <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{tool.detail}</span>
                     </span>
                   </button>
                 );
@@ -1647,27 +1648,27 @@ export function ExpandedIsland({
             </div>
 
             {homeDetail === "briefing" && (
-              <section className="rounded-[6px] border border-border bg-card px-3 py-2.5" aria-label="Daily briefing">
+              <section className="rounded-[6px] border border-border bg-card px-3 py-2.5 shadow-sm ring-1 ring-foreground/5" aria-label="Daily briefing">
                 <div className="mb-1.5 flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-card-foreground">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-card-foreground">
                     <BookOpen className={`h-3 w-3 ${accent.text}`} />
                     Daily Briefing
                   </div>
-                  <span className="text-[8px] text-muted-foreground">{getTodayLabel()}</span>
+                  <span className="text-[9px] text-muted-foreground">{getTodayLabel()}</span>
                 </div>
                 {stories[0] ? (
                   <>
                     <button
                       type="button"
                       onClick={() => stories[0].articles[0] && handleOpenArticle(stories[0].articles[0].article_url)}
-                      className="block max-w-full truncate text-left text-[10px] font-medium text-card-foreground hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="block max-w-full truncate text-left text-xs font-semibold text-card-foreground hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {stories[0].cluster.title}
                     </button>
-                    <p className="mt-1 line-clamp-2 text-[9px] leading-relaxed text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-muted-foreground">
                       {stories[0].cluster.simple_summary || stories[0].cluster.what_happened}
                     </p>
-                    <div className="mt-1.5 flex items-center justify-between text-[8px] text-muted-foreground">
+                    <div className="mt-1.5 flex items-center justify-between text-[9px] text-muted-foreground">
                       <span>{stories[0].articles[0]?.publisher || "Orbit news sources"} · {formatTime(stories[0].cluster.created_at)}</span>
                       <button type="button" onClick={() => setActiveView("briefings")} className="text-foreground hover:underline">
                         Read briefing <ExternalLink className="ml-0.5 inline h-2.5 w-2.5" />
@@ -1683,7 +1684,7 @@ export function ExpandedIsland({
             )}
 
             {homeDetail === "system" && (
-              <section className="flex items-center justify-between rounded-[6px] border border-border bg-card px-3 py-2.5">
+              <section className="flex items-center justify-between rounded-[6px] border border-border bg-card px-3 py-2.5 shadow-sm ring-1 ring-foreground/5">
                 <div>
                   <p className="text-[10px] font-medium text-card-foreground">Orbit is ready</p>
                   <p className="mt-1 text-[9px] text-muted-foreground">{isTauriEnvironment() ? "Windows desktop runtime · Connected" : "Browser preview · Desktop runtime unavailable"}</p>
@@ -1711,72 +1712,47 @@ export function ExpandedIsland({
             VIEW 1: AI STORY INTELLIGENCE CLUSTERS
         ══════════════════════════════════════════════════════════════ */}
         {activeView === "intelligence" && (
-          <div className="flex-1 flex flex-col min-h-0 space-y-2">
-            <div className="flex items-center justify-between shrink-0 pb-1 gap-2 min-w-0">
-              <div role="group" aria-label="News region" className="flex items-center gap-1 shrink-0">
-                {(["world", "india"] as NewsRegion[]).map((region) => (
-                  <Button key={region} variant={newsRegion === region ? "secondary" : "ghost"} size="xs"
-                    aria-pressed={newsRegion === region} onClick={() => {
-                      if (newsRegion === region) return;
-                      setNewsRegion(region);
-                    }}
-                    className={`h-6 px-2.5 text-[10px] rounded-lg capitalize ${newsRegion === region ? `${accent.bgSubtle} ${accent.textLight} border ${accent.borderSubtle}` : "text-neutral-400"}`}>
-                    {region === "world" ? "World News" : "India News"}
-                  </Button>
-                ))}
-              </div>
-              <div className="flex min-w-0 flex-1 items-center space-x-1 overflow-x-auto no-scrollbar">
-                {filterTabs.map((tab) => {
-                  const isSelected = newsFilter === tab.id;
-                  return (
-                    <Button
-                      key={tab.id}
-                      variant={isSelected ? "secondary" : "ghost"}
-                      size="xs"
-                      onClick={() => setNewsFilter(tab.id)}
-                      className={`h-5 px-2 text-[10px] rounded-lg shrink-0 transition-all ${
-                        isSelected
-                          ? `${accent.bgSubtle} ${accent.textLight} border ${accent.borderSubtle} font-semibold shadow-xs`
-                          : "text-neutral-400 hover:text-neutral-200 hover:bg-white/[0.04]"
-                      }`}
-                    >
-                      {tab.label}
+          <div className="flex-1 flex flex-col min-h-0 space-y-2.5">
+            <div className="flex shrink-0 flex-col gap-1.5 pb-1">
+              <div className="flex items-center justify-between gap-2">
+                <div role="group" aria-label="News region" className="flex items-center gap-1 rounded-lg border border-border/70 bg-card/60 p-0.5">
+                  {(["world", "india"] as NewsRegion[]).map((region) => (
+                    <Button key={region} variant={newsRegion === region ? "secondary" : "ghost"} size="xs"
+                      aria-pressed={newsRegion === region} onClick={() => {
+                        if (newsRegion === region) return;
+                        setNewsRegion(region);
+                      }}
+                      className={`h-6 px-2.5 text-[10px] rounded-md capitalize ${newsRegion === region ? "bg-secondary text-foreground border border-border shadow-none" : "text-muted-foreground"}`}>
+                      {region === "world" ? "World News" : "India News"}
                     </Button>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <div role="group" aria-label="Story sorting and summary style" className="flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-black/40 p-0.5">
+                  ))}
+                </div>
+                <div role="group" aria-label="Story sorting" className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-card/60 p-0.5">
                   {(["latest", "importance"] as SortMode[]).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-pressed={sortMode === mode}
-                      onClick={() => setSortMode(mode)}
-                      className={`flex h-5 items-center gap-1 rounded-md px-1.5 text-[9px] font-medium transition-colors cursor-pointer ${
-                        sortMode === mode
-                          ? `${accent.bgSubtle} ${accent.textLight} border ${accent.borderSubtle}`
-                          : "border border-transparent text-neutral-400 hover:text-neutral-100"
-                      }`}
-                    >
+                    <button key={mode} type="button" aria-pressed={sortMode === mode} onClick={() => setSortMode(mode)}
+                      className={`flex h-6 items-center gap-1 rounded-md px-2 text-[10px] font-medium transition-colors cursor-pointer ${sortMode === mode ? "bg-secondary text-foreground border border-border" : "border border-transparent text-muted-foreground hover:text-foreground"}`}>
                       {mode === "latest" ? <ArrowDownUp className="h-2.5 w-2.5" /> : null}
                       <span>{mode === "latest" ? "Latest" : "Impact"}</span>
                     </button>
                   ))}
-                  <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-white/10" />
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto no-scrollbar">
+                  {filterTabs.map((tab) => {
+                    const isSelected = newsFilter === tab.id;
+                    return (
+                      <Button key={tab.id} variant={isSelected ? "secondary" : "ghost"} size="xs" onClick={() => setNewsFilter(tab.id)}
+                        className={`h-6 px-2 text-[10px] rounded-md shrink-0 transition-colors ${isSelected ? "bg-secondary text-foreground border border-border font-medium shadow-none" : "text-muted-foreground hover:text-foreground hover:bg-white/[0.04]"}`}>
+                        {tab.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+                <div role="group" aria-label="Summary detail" className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/70 bg-card/60 p-0.5">
                   {(["simple", "detailed", "decision"] as ExplanationMode[]).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-pressed={explanationMode === mode}
-                      onClick={() => setExplanationMode(mode)}
-                      className={`h-5 rounded-md px-1.5 text-[9px] font-medium transition-colors cursor-pointer ${
-                        explanationMode === mode
-                          ? `${accent.bgSubtle} ${accent.textLight} border ${accent.borderSubtle}`
-                          : "border border-transparent text-neutral-400 hover:text-neutral-100"
-                      }`}
-                    >
+                    <button key={mode} type="button" aria-pressed={explanationMode === mode} onClick={() => setExplanationMode(mode)}
+                      className={`h-6 rounded-md px-2 text-[10px] font-medium transition-colors cursor-pointer ${explanationMode === mode ? "bg-secondary text-foreground border border-border" : "border border-transparent text-muted-foreground hover:text-foreground"}`}>
                       {mode.charAt(0).toUpperCase() + mode.slice(1)}
                     </button>
                   ))}
@@ -1791,7 +1767,7 @@ export function ExpandedIsland({
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 min-h-0">
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0">
               {isLoadingStories ? (
                 <div className="space-y-2 py-2">
                   {[1, 2, 3].map((n) => (
@@ -1816,19 +1792,19 @@ export function ExpandedIsland({
                   return (
                     <div
                       key={cluster.id}
-                      className="p-3.5 rounded-2xl bg-white/[0.025] hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/[0.14] transition-all space-y-2"
+                      className="group p-3.5 rounded-xl bg-card border border-border/80 hover:border-foreground/20 transition-colors space-y-2.5"
                     >
                       <div className="flex items-center justify-between text-[10px]">
                         <div className="flex items-center space-x-1.5">
-                          <Badge variant="outline" className="h-4 px-1.5 py-0 text-[8px] uppercase tracking-wider bg-white/[0.04] border-white/[0.08] text-neutral-300 rounded font-semibold">
+                          <Badge variant="outline" className="h-[18px] px-1.5 py-0 text-[8px] uppercase tracking-wider bg-secondary/70 border-border text-muted-foreground rounded font-semibold">
                             {cluster.category}
                           </Badge>
                           <Badge
                             variant="outline"
-                            className={`h-4 px-1.5 py-0 text-[8px] font-semibold rounded gap-1 ${
+                            className={`h-[18px] px-1.5 py-0 text-[8px] font-medium rounded gap-1 ${
                               cluster.importance_score >= 80
-                                ? "bg-amber-400/15 text-amber-300 border-amber-400/30"
-                                : "bg-sky-400/15 text-sky-300 border-sky-400/30"
+                                ? "bg-amber-400/10 text-amber-200/90 border-amber-400/20"
+                                : "bg-secondary text-muted-foreground border-border"
                             }`}
                           >
                             ★ {cluster.importance_score} Impact
@@ -1842,13 +1818,13 @@ export function ExpandedIsland({
                         <span className="text-neutral-500 text-[10px]">{formatTime(cluster.created_at)}</span>
                       </div>
 
-                      <h3 className="text-sm font-semibold text-white leading-snug">{cluster.title}</h3>
+                      <h3 className="text-[13px] font-semibold text-foreground leading-snug tracking-[-0.01em]">{cluster.title}</h3>
 
-                      <div className={`space-y-1 border-l-2 ${accent.borderSubtle} pl-3 py-0.5`}>
-                        <p className="text-[12px] text-neutral-200 leading-relaxed">{activeExplanation}</p>
+                      <div className="space-y-1 border-l border-border pl-3 py-0.5">
+                        <p className="text-[11px] text-muted-foreground leading-[1.65]">{activeExplanation}</p>
                       </div>
 
-                      <div className="pt-2 border-t border-white/[0.05] flex items-center justify-between text-[10px]">
+                      <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[10px]">
                         <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar">
                           {clusterArticles.slice(0, 3).map((art) => (
                             <button
@@ -2219,7 +2195,7 @@ export function ExpandedIsland({
                     </div>
                   </div>
 
-                  <div className="text-xs text-neutral-200 leading-relaxed space-y-2 font-sans">
+                  <div className="text-[13px] text-neutral-200 leading-relaxed space-y-2 font-sans">
                     {renderBriefing(activeBriefing.summary)}
                   </div>
                 </div>
@@ -2251,9 +2227,8 @@ export function ExpandedIsland({
                 <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                   <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Markets</span>
-                  <span className="text-[9px] font-medium text-neutral-500">GLOBAL + INDIA</span>
                 </div>
-                <p className="text-[9px] text-neutral-500 mt-0.5">USD assets converted to INR · Indian benchmarks in index points</p>
+                <p className="text-[9px] text-neutral-500 mt-0.5">USD watchlist values in INR · Indian indices in points</p>
               </div>
 
               <form onSubmit={handleAddWatchlistTicker} className="flex items-center space-x-1.5 shrink-0">
@@ -2282,20 +2257,17 @@ export function ExpandedIsland({
                     <Activity className="w-3 h-3 text-emerald-400" />
                     Indian indices
                   </h3>
-                  <div className="shrink-0 text-right">
-                    <p className={`max-w-56 text-[9px] font-medium ${isIndianMarketOpen ? "text-emerald-300" : "text-neutral-300"}`}>
+                  <div className="ml-auto flex w-full max-w-[55%] shrink-0 flex-col items-end text-right">
+                    <p className={`max-w-full text-right text-[9px] font-medium ${isIndianMarketOpen ? "text-emerald-300" : "text-neutral-300"}`}>
                       {isUpdatingIndianIndices ? "Checking quotes…" : indianMarketStatus.message}
                     </p>
-                    <p className="text-[8px] text-neutral-500">
+                    <p className="max-w-full text-right text-[9px] text-neutral-500">
                       {sensexQuote?.source_timestamp
-                        ? `Data ${formatIndianMarketTime(sensexQuote.source_timestamp * 1000)} IST · ${sensexQuote.provider}`
+                        ? `Updated ${formatIndianMarketTime(sensexQuote.source_timestamp * 1000)} IST · ${sensexQuote.provider}`
                         : "Source timestamp unavailable"}
                     </p>
                   </div>
                 </div>
-                <p className="text-[9px] leading-relaxed text-neutral-500">
-                  Scheduled session: weekdays, 9:15 AM–3:30 PM IST · Free quotes may be delayed, not exchange ticks.
-                </p>
 
                 {indianMarketError && (
                   <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-[9px] text-rose-300">
@@ -2360,7 +2332,7 @@ export function ExpandedIsland({
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[10px] font-semibold uppercase tracking-wide text-neutral-300 flex items-center gap-1.5">
                     <DollarSign className="w-3 h-3 text-emerald-400" />
-                    Global watchlist
+                    Global watchlist <span className="font-normal normal-case tracking-normal text-neutral-500">· {quotes.length} assets</span>
                   </h3>
                   <span className="text-[8px] text-neutral-500 text-right">
                     {usdInrQuote
@@ -2463,9 +2435,6 @@ export function ExpandedIsland({
               </section>
             </div>
 
-            <div className="text-[9px] text-neutral-500 text-center shrink-0 pt-0.5">
-              Indian indices auto-check every 30 seconds in scheduled hours · Quote timing may vary · Not investment advice
-            </div>
           </div>
         )}
 

@@ -24,7 +24,7 @@
     background-color: transparent !important;
     user-select: none;
     -webkit-user-select: none;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--font-sans), sans-serif;
   }
 
   /* Smooth custom scrollbars if needed */
@@ -96,6 +96,12 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 }
+
+/* Keep the compact UI labels readable and use one shared type family. */
+[class~="text-[8px]"] { font-size: 0.625rem !important; }
+[class~="text-[9px]"] { font-size: 0.6875rem !important; }
+[class~="text-[10px]"],
+[class~="text-[11px]"] { font-size: 0.75rem !important; }
 
 :root {
   --background: oklch(1 0 0);
@@ -290,25 +296,25 @@ html[data-theme="dark"] {
   color-scheme: dark;
   --market-up: #4ade80;
   --market-down: #f87171;
-  --background: #090a0c;
-  --foreground: #f4f4f5;
-  --card: #111214;
-  --card-foreground: #f4f4f5;
-  --popover: #111214;
-  --popover-foreground: #f4f4f5;
-  --border: rgb(255 255 255 / 9%);
-  --input: rgb(255 255 255 / 12%);
-  --muted: #191a1d;
-  --muted-foreground: #a1a1aa;
-  --secondary: #202124;
-  --secondary-foreground: #f4f4f5;
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #090909;
+  --card-foreground: #ffffff;
+  --popover: #090909;
+  --popover-foreground: #ffffff;
+  --border: rgb(255 255 255 / 14%);
+  --input: rgb(255 255 255 / 18%);
+  --muted: #111111;
+  --muted-foreground: #a3a3a3;
+  --secondary: #171717;
+  --secondary-foreground: #f5f5f5;
 }
 
 html[data-accent="amber"] { --primary: #f59e0b; --primary-foreground: #17120a; --ring: #f59e0b; --sidebar-primary: #f59e0b; --selected-accent: 245 158 11; }
-html[data-accent="cyber"] { --primary: #0ea5e9; --primary-foreground: #07131a; --ring: #0ea5e9; --sidebar-primary: #0ea5e9; --selected-accent: 14 165 233; --accent-text: #38bdf8; }
-html[data-accent="emerald"] { --primary: #10b981; --primary-foreground: #071610; --ring: #10b981; --sidebar-primary: #10b981; --selected-accent: 16 185 129; --accent-text: #34d399; }
-html[data-accent="violet"] { --primary: #8b5cf6; --primary-foreground: #110b1b; --ring: #8b5cf6; --sidebar-primary: #8b5cf6; --selected-accent: 139 92 246; --accent-text: #a78bfa; }
-html[data-accent="amber"] { --accent-text: #fbbf24; }
+html[data-accent="cyber"] { --primary: #0ea5e9; --primary-foreground: #07131a; --ring: #0ea5e9; --sidebar-primary: #0ea5e9; --selected-accent: 14 165 233; --accent-text: #86b4c5; }
+html[data-accent="emerald"] { --primary: #10b981; --primary-foreground: #071610; --ring: #10b981; --sidebar-primary: #10b981; --selected-accent: 16 185 129; --accent-text: #8fb89f; }
+html[data-accent="violet"] { --primary: #8b5cf6; --primary-foreground: #110b1b; --ring: #8b5cf6; --sidebar-primary: #8b5cf6; --selected-accent: 139 92 246; --accent-text: #b3a4ca; }
+html[data-accent="amber"] { --accent-text: #e4bd79; }
 
 html[data-theme="light"][data-accent="amber"] { --accent-text: #92400e; }
 html[data-theme="light"][data-accent="cyber"] { --accent-text: #075985; }
@@ -350,13 +356,13 @@ html[data-theme="dark"] [class~="bg-black/95"],
 html[data-theme="dark"] [class~="bg-black/60"],
 html[data-theme="dark"] [class~="bg-black/50"],
 html[data-theme="dark"] [class~="bg-black/40"],
-html[data-theme="dark"] [class~="bg-black/30"] { background-color: #090a0c; }
+html[data-theme="dark"] [class~="bg-black/30"] { background-color: #000000; }
 
 html[data-theme="dark"] [class~="bg-slate-900"],
-html[data-theme="dark"] [class~="bg-slate-900/90"] { background-color: #111214; }
-html[data-theme="dark"] [class~="text-slate-100"] { color: #f4f4f5; }
+html[data-theme="dark"] [class~="bg-slate-900/90"] { background-color: #090909; }
+html[data-theme="dark"] [class~="text-slate-100"] { color: #ffffff; }
 html[data-theme="dark"] [class~="border-slate-700"],
-html[data-theme="dark"] [class~="border-slate-700/60"] { border-color: rgb(255 255 255 / 10%); }
+html[data-theme="dark"] [class~="border-slate-700/60"] { border-color: rgb(255 255 255 / 14%); }
 
 /* Shared shadcn controls inherit the selected accent automatically. */
 html[data-accent] [class~="bg-primary"] { background-color: var(--primary); }
@@ -379,9 +385,9 @@ html[data-accent] {
   --ring: #71717a;
 }
 html[data-theme="dark"][data-accent] {
-  --primary: #f4f4f5;
-  --primary-foreground: #09090b;
-  --ring: #a1a1aa;
+  --primary: #f5f5f5;
+  --primary-foreground: #000000;
+  --ring: rgb(255 255 255 / 65%);
 }
 
 /* Keep labels neutral, but let small icons carry the selected accent. */
@@ -416,7 +422,7 @@ html[data-theme="dark"] .orbit-panel [class*="bg-emerald-"],
 html[data-theme="dark"] .orbit-panel [class*="bg-rose-"],
 html[data-theme="dark"] .orbit-panel [class*="bg-violet-"],
 html[data-theme="dark"] .orbit-panel [class*="bg-green-"] {
-  background-color: #292929 !important;
+  background-color: #171717 !important;
 }
 
 html[data-theme="dark"] .orbit-panel [class*="border-amber-"],
@@ -425,7 +431,7 @@ html[data-theme="dark"] .orbit-panel [class*="border-emerald-"],
 html[data-theme="dark"] .orbit-panel [class*="border-rose-"],
 html[data-theme="dark"] .orbit-panel [class*="border-violet-"],
 html[data-theme="dark"] .orbit-panel [class*="border-green-"] {
-  border-color: #4a4a4a !important;
+  border-color: rgb(255 255 255 / 18%) !important;
 }
 
 html[data-theme="light"] .orbit-panel [class*="bg-amber-"],
@@ -451,7 +457,7 @@ html[data-theme="light"] .orbit-panel [class*="border-green-"] {
   outline-offset: 2px;
 }
 html[data-accent="neutral"] { --selected-accent: 24 24 27; --accent-text: #18181b; }
-html[data-theme="dark"][data-accent="neutral"] { --selected-accent: 244 244 245; --accent-text: #f4f4f5; }
+html[data-theme="dark"][data-accent="neutral"] { --selected-accent: 245 245 245; --accent-text: #f5f5f5; }
 
 html[data-theme="light"] [data-monochrome-active="true"],
 html[data-theme="light"] [data-monochrome-active="true"]:hover {
@@ -461,9 +467,9 @@ html[data-theme="light"] [data-monochrome-active="true"]:hover {
 }
 html[data-theme="dark"] [data-monochrome-active="true"],
 html[data-theme="dark"] [data-monochrome-active="true"]:hover {
-  background-color: #f4f4f5 !important;
-  border-color: #f4f4f5 !important;
-  color: #09090b !important;
+  background-color: #f5f5f5 !important;
+  border-color: #f5f5f5 !important;
+  color: #000000 !important;
 }
 
 html[data-accent] button[data-slot="button"]:not([data-accentable="true"])[class*="bg-amber-"],

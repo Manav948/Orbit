@@ -795,9 +795,9 @@ export function SettingsPage({
     { id: "shortcuts", label: "Shortcuts", icon: <Keyboard className="w-4 h-4" /> },
     { id: "categories", label: "Intelligence", icon: <Cpu className="w-4 h-4" /> },
     { id: "sources", label: "News Feeds", icon: <Rss className="w-4 h-4" /> },
-    { id: "ai", label: "Multi-Provider AI", icon: <Sparkles className="w-4 h-4 text-amber-400" /> },
-    { id: "assistant", label: "Voice & Speech", icon: <Bot className="w-4 h-4 text-sky-400" /> },
-    { id: "finance", label: "Finance & Stocks", icon: <TrendingUp className="w-4 h-4 text-emerald-400" /> },
+    { id: "ai", label: "Multi-Provider AI", icon: <Sparkles className="w-4 h-4" /> },
+    { id: "assistant", label: "Voice & Speech", icon: <Bot className="w-4 h-4" /> },
+    { id: "finance", label: "Finance & Stocks", icon: <TrendingUp className="w-4 h-4" /> },
     { id: "notifications", label: "Notifications", icon: <Bell className="w-4 h-4" /> },
     { id: "about", label: "About", icon: <Info className="w-4 h-4" /> },
   ];
@@ -865,7 +865,19 @@ export function SettingsPage({
                 options={navItems.map((item) => ({
                   value: item.id,
                   label: item.label,
-                  leading: <span className="flex h-4 w-4 shrink-0 items-center justify-center">{item.icon}</span>,
+                  leading: (
+                    <span
+                      data-sidebar-icon
+                      data-accentable={activeTab === item.id ? "true" : undefined}
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center ${
+                        activeTab === item.id
+                          ? accent.id === "neutral" ? "text-neutral-950" : accent.text
+                          : "text-neutral-400"
+                      }`}
+                    >
+                      {item.icon}
+                    </span>
+                  ),
                 }))}
               />
             </div>
@@ -1090,25 +1102,24 @@ export function SettingsPage({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2">
                   {[
-                    { key: "world_news", label: "World Affairs", desc: "Geopolitical events & governance" },
-                    { key: "finance_markets", label: "Finance & Markets", desc: "Equities, macro trends & currencies" },
-                    { key: "technology_ai", label: "Technology & AI", desc: "LLMs, semiconductors & computing" },
-                    { key: "daily_knowledge", label: "Macro Analysis", desc: "Policy briefs & structural shifts" },
-                    { key: "business", label: "Business & Commerce", desc: "Enterprises, earnings & supply chains" },
-                    { key: "science", label: "Science & Discovery", desc: "Space, energy, medicine & breakthroughs" },
+                    { key: "world_news", label: "World Affairs", desc: "Geopolitics, elections, conflicts & global policy" },
+                    { key: "finance_markets", label: "Finance & Markets", desc: "Markets, company earnings, currencies & macro trends" },
+                    { key: "technology_ai", label: "Technology & AI", desc: "AI models, semiconductors, software & emerging tech" },
+                    { key: "daily_knowledge", label: "Macro Analysis", desc: "Central bank policy, economic data & structural shifts" },
+                    { key: "business", label: "Business & Commerce", desc: "Companies, leadership, supply chains & industry moves" },
+                    { key: "science", label: "Science & Discovery", desc: "Space, climate, energy, medicine & research breakthroughs" },
                   ].map((c) => {
                     const isEnabled = preferences.categories[c.key as keyof CategoriesPreferences];
                     return (
-                      <Card key={c.key} className="p-3 bg-white/[0.02] border-white/[0.06] rounded-2xl flex flex-row items-center justify-between gap-3">
-                        <div className="truncate">
-                          <span className="text-xs font-semibold text-white block">{c.label}</span>
-                          <span className="text-[10px] text-neutral-400 block truncate">{c.desc}</span>
-                        </div>
+                      <Card key={c.key} className="group min-w-0 px-3.5 py-3 bg-white/[0.02] hover:bg-white/[0.035] border-white/[0.07] hover:border-white/[0.12] rounded-xl flex flex-row items-center gap-4 transition-colors">
+                        <span className="w-44 shrink-0 text-[13px] font-semibold text-white">{c.label}</span>
+                        <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">{c.desc}</span>
                         <Switch
                           checked={isEnabled}
                           onCheckedChange={() => onToggleCategory(c.key as keyof CategoriesPreferences)}
+                          aria-label={`Enable ${c.label} stream`}
                         />
                       </Card>
                     );
@@ -1246,52 +1257,52 @@ export function SettingsPage({
             {/* 6. MULTI-PROVIDER AI CONFIGURATION TAB                     */}
             {/* ════════════════════════════════════════════════════════════ */}
             {activeTab === "ai" && (
-              <div className="w-full space-y-4 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">Multi-Provider AI Architecture</h2>
-                    <p className="text-[11px] text-neutral-400">
-                      Select your preferred provider (Groq, OpenAI, Gemini) and model.
+              <div className="w-full space-y-5 animate-in fade-in duration-150">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-base font-semibold tracking-tight text-white">AI provider</h2>
+                    <p className="max-w-xl text-xs leading-relaxed text-neutral-400">
+                      Choose the model service Orbit uses for summaries and answers. Your API key is stored by the local Rust backend.
                     </p>
                   </div>
 
                   <Badge
                     variant="outline"
-                    className={`text-[10px] px-2 py-0.5 ${multiAiConfig?.providers.find((p) => p.id === selectedProvider)?.has_key
-                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                        : "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                    className={`mt-0.5 shrink-0 gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium ${multiAiConfig?.providers.find((p) => p.id === selectedProvider)?.has_key
+                        ? "border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-300"
+                        : "border-border bg-secondary/60 text-muted-foreground"
                       }`}
                   >
-                    <Bot className="w-3 h-3 mr-1" />
+                    <span className={`h-1.5 w-1.5 rounded-full ${multiAiConfig?.providers.find((p) => p.id === selectedProvider)?.has_key ? "bg-emerald-400" : "bg-neutral-500"}`} />
                     {multiAiConfig?.providers.find((p) => p.id === selectedProvider)?.has_key
-                      ? `${selectedProvider.toUpperCase()} Ready`
-                      : "Heuristic Fallback"}
+                      ? `${selectedProvider.toUpperCase()} connected`
+                      : "Using fallback"}
                   </Badge>
                 </div>
 
                 {/* Provider Selector Cards */}
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Choose AI provider">
                   {[
                     {
                       id: "groq",
                       name: "Groq",
                       subtitle: "GPT-OSS 20B • Ultra-fast",
                       badge: "High Speed",
-                      badgeCls: "bg-orange-500/20 text-orange-300 border-orange-500/30",
+                      badgeCls: "bg-secondary text-muted-foreground border-border",
                     },
                     {
                       id: "openai",
                       name: "OpenAI",
                       subtitle: "GPT-4o Mini / GPT-4o",
                       badge: "Standard",
-                      badgeCls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
+                      badgeCls: "bg-secondary text-muted-foreground border-border",
                     },
                     {
                       id: "gemini",
                       name: "Google Gemini",
                       subtitle: "Gemini 1.5 Flash / 2.0",
                       badge: "Multimodal",
-                      badgeCls: "bg-sky-500/20 text-sky-300 border-sky-500/30",
+                      badgeCls: "bg-secondary text-muted-foreground border-border",
                     },
                   ].map((prov) => {
                     const isSelected = selectedProvider === prov.id;
@@ -1300,39 +1311,44 @@ export function SettingsPage({
                         key={prov.id}
                         type="button"
                         onClick={() => setSelectedProvider(prov.id)}
-                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${isSelected
-                            ? "bg-amber-400/10 border-amber-400/50 text-white shadow-sm"
-                            : "bg-white/[0.02] border-white/[0.06] text-neutral-400 hover:text-white"
+                        aria-pressed={isSelected}
+                        className={`relative min-w-0 overflow-hidden rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${isSelected
+                            ? "border-emerald-400/40 bg-emerald-400/[0.07] text-white"
+                            : "border-white/[0.07] bg-white/[0.02] text-neutral-400 hover:border-white/[0.14] hover:bg-white/[0.035] hover:text-white"
                           }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold">{prov.name}</span>
-                          <Badge variant="outline" className={`text-[8px] ${prov.badgeCls}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[13px] font-semibold">{prov.name}</span>
+                          <Badge variant="outline" className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-medium ${prov.badgeCls}`}>
                             {prov.badge}
                           </Badge>
                         </div>
-                        <span className="text-[10px] text-neutral-400 block mt-1">{prov.subtitle}</span>
+                        <span className="mt-1.5 block truncate text-[11px] text-neutral-400">{prov.subtitle}</span>
+                        {isSelected && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-emerald-300/80" />}
                       </button>
                     );
                   })}
                 </div>
 
                 {/* Active Provider Settings Card */}
-                <Card className="p-4 bg-white/[0.02] border-white/[0.06] rounded-2xl space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <KeyRound className="w-4 h-4 text-amber-400" />
-                      <span className="text-xs font-semibold text-white">
-                        {selectedProvider.toUpperCase()} Credentials & Model
+                <Card className="rounded-xl border-white/[0.08] bg-white/[0.025] p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-400/15 bg-emerald-400/[0.07]">
+                        <KeyRound className="h-3.5 w-3.5 text-emerald-300" />
                       </span>
+                      <div className="min-w-0">
+                        <h3 className="text-[13px] font-semibold text-white">{selectedProvider.toUpperCase()} connection</h3>
+                        <p className="text-[10px] text-neutral-500">Credentials and model selection</p>
+                      </div>
                     </div>
-                    <span className="text-[10px] text-neutral-500">Stored securely on Rust backend</span>
+                    <span className="shrink-0 text-[10px] text-neutral-500">Secure local storage</span>
                   </div>
 
-                  <form onSubmit={handleSaveMultiAiConfig} className="space-y-3">
+                  <form onSubmit={handleSaveMultiAiConfig} className="space-y-4">
                     {/* API Key Input */}
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-neutral-300 block">
+                      <label className="text-xs font-medium text-neutral-200 block">
                         {selectedProvider.toUpperCase()} API Key
                       </label>
                       <div className="relative flex items-center">
@@ -1352,7 +1368,7 @@ export function SettingsPage({
                                 ? "AIzaSy..."
                                 : "sk-proj-..."
                           }
-                          className="h-8 text-xs font-mono bg-black/40 border-white/[0.08] focus-visible:ring-1 focus-visible:ring-amber-400/40 pr-10 text-white rounded-xl"
+                          className="h-10 text-[13px] font-mono bg-black/25 border-white/[0.1] focus-visible:ring-1 focus-visible:ring-emerald-300/40 pr-10 text-white rounded-lg"
                         />
                         <Button
                           type="button"
@@ -1364,14 +1380,14 @@ export function SettingsPage({
                           {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                         </Button>
                       </div>
-                      <span className="text-[9px] text-neutral-500 block">
+                      <span className="text-[10px] leading-relaxed text-neutral-500 block">
                         Never exposed to browser bundles or logs. Inherited from environment variable fallback if not set.
                       </span>
                     </div>
 
                     {/* Model Dropdown */}
                     <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-neutral-300 block">
+                      <label className="text-xs font-medium text-neutral-200 block">
                         Select Model for {selectedProvider.toUpperCase()}
                       </label>
                       <Select
@@ -1385,7 +1401,7 @@ export function SettingsPage({
                           }
                         }}
                       >
-                        <SelectTrigger className="h-8 w-full rounded-xl border-white/[0.08] bg-black/60 px-2.5 text-xs text-neutral-200">
+                        <SelectTrigger className="h-10 w-full rounded-lg border-white/[0.1] bg-black/25 px-3 text-[13px] text-neutral-200">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent align="start" className="border-border bg-popover text-popover-foreground">
@@ -1403,14 +1419,14 @@ export function SettingsPage({
                     </div>
 
                     {/* Actions */}
-                    <div className="flex items-center justify-between pt-2">
+                    <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
                       <Button
                         type="button"
                         variant="outline"
                         size="xs"
                         onClick={() => handleTestProvider(selectedProvider)}
                         disabled={isTestingAi}
-                        className="h-7 text-xs px-2.5 rounded-xl border-white/[0.08] hover:bg-white/[0.06] text-neutral-300 gap-1.5"
+                        className="h-9 px-3 rounded-lg border-white/[0.1] hover:bg-white/[0.06] text-neutral-300 gap-1.5"
                       >
                         <RefreshCw className={`w-3 h-3 ${isTestingAi ? "animate-spin text-amber-400" : ""}`} />
                         <span>{isTestingAi ? "Testing..." : `Test ${selectedProvider.toUpperCase()}`}</span>
@@ -1419,7 +1435,7 @@ export function SettingsPage({
                       <Button
                         type="submit"
                         disabled={isSavingAiConfig}
-                        className="h-7 text-xs px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 font-semibold gap-1.5 cursor-pointer"
+                        className="h-9 px-4 rounded-lg bg-[#e8e9e7] hover:bg-white text-[#17191a] font-semibold gap-1.5 cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5" />
                         <span>{isSavingAiConfig ? "Saving..." : "Save AI Provider"}</span>
