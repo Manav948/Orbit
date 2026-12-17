@@ -805,7 +805,7 @@ export function SettingsPage({
   return (
     <Card
       onClick={(e) => e.stopPropagation()}
-      className="w-[780px] h-[560px] p-0 gap-0 bg-card border-white/[0.09] hover:border-white/[0.13] rounded-3xl overflow-hidden text-neutral-200 select-none ring-1 ring-white/[0.04] flex flex-col"
+      className="settings-panel w-[780px] h-[560px] p-0 gap-0 bg-card border-white/[0.09] hover:border-white/[0.13] rounded-3xl overflow-hidden text-neutral-200 select-none ring-1 ring-white/[0.04] flex flex-col"
     >
       {/* ── Top Drag & Navigation Bar ──────────────────────────────────── */}
       <div
