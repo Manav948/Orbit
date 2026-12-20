@@ -4,7 +4,7 @@
 
 Orbit is a personal desktop application running on Windows. Its primary security concerns are:
 
-1. **API key exposure** — Provider keys must not leak to the UI, logs, or on-disk plaintext.
+1. **API key exposure** — Provider keys are stored in the local SQLite settings table and should not be shared with database files or backups.
 2. **Arbitrary protocol execution** — Links opened from news articles must be strictly HTTP/HTTPS.
 3. **IPC injection** — Frontend inputs must be validated before the Rust backend acts on them.
 4. **Database integrity** — The SQLite file must be protected against corruption and accidental overwrites.
@@ -15,11 +15,11 @@ Orbit is a personal desktop application running on Windows. Its primary security
 
 | Layer | Protection |
 |---|---|
-| Rust backend | Keys are read from the OS keychain via `tauri-plugin-keychain`; never written to SQLite, logs, or stdout |
-| IPC bridge | The frontend receives a **masked key** (`sk-...••••••`) only for display confirmation; the raw key is never serialized to JSON sent to React |
-| React / TypeScript | No `window.*` storage, no `localStorage`, no `sessionStorage`, no `indexedDB` |
-| Log files | The Rust backend explicitly avoids printing key material; `eprintln!` calls never format a full key |
-| SQLite | The Settings table stores provider configuration metadata but **not** raw API keys |
+| Rust backend | Provider keys are read from and written to the SQLite `settings` table |
+| IPC bridge | Settings commands pass credential values between the frontend and Rust backend |
+| React / TypeScript | The frontend does not persist provider keys in browser storage |
+| Logs | Application code should not log credential values |
+| SQLite | Provider keys are stored in the local database; protect the database and backups accordingly |
 
 ---
 

@@ -1,146 +1,84 @@
-# Orbit — Desktop Intelligence
+# Orbit
 
-> A lightweight, local-first Windows desktop intelligence application built with **Tauri 2 · Rust · React · TypeScript · SQLite**.
+Orbit is a Windows desktop app for keeping news, AI summaries, voice tools, and market information close at hand. It runs as a small panel at the top of the screen and expands into views for news, briefings, an assistant, and finance.
 
-Orbit lives as a **Dynamic Island** at the top-center of your screen. Press **Alt+Space** to open it, and it surfaces AI-powered news analysis, daily briefings, a conversational assistant, and live market data — all without sending your data anywhere it shouldn't go.
+The app is built with **Tauri 2, Rust, React, TypeScript, and SQLite**. This repository contains the application source and an optional VS Code extension.
 
----
+## What you can do
 
-## ✨ Feature Overview
+- Collect articles from RSS and Atom feeds, then browse and search them in Orbit.
+- Group related stories and ask an AI provider to summarize them or prepare briefings.
+- Chat with an assistant that can use saved conversations and local news context.
+- Use voice input and text-to-speech features.
+- Configure a finance watchlist and view quotes when a provider is available.
+- Keep app settings, articles, briefings, and conversations in a local SQLite database.
+- Optionally send VS Code diagnostics to Orbit for an AI review.
 
-| Feature | Technology |
-|---|---|
-| Dynamic Island UI | Tauri 2 transparent window, React 19, Tailwind CSS v4 |
-| RSS News Aggregation | 15+ verified publisher feeds (Reuters, BBC, TechCrunch, …) |
-| AI Story Intelligence | Deduplication, clustering, importance scoring |
-| AI Daily Briefings | Morning, Overnight, World, Technology, Finance summaries |
-| Multi-Provider AI | Groq · OpenAI · Google Gemini (user-selectable) |
-| Conversational Assistant | Multi-turn chat with news context injection |
-| Voice Desktop Commands | Use the pill or assistant mic for approved websites, Chrome, web/music searches, and time/date |
-| VS Code Companion | Optional opt-in diagnostics review through the Orbit AI provider |
-| Finance Intelligence | Finnhub real-time quotes · 7-point sparklines · watchlist |
-| Voice & Speech | Web Speech API dictation + TTS with system voices |
-| Desktop Notifications | Windows toast alerts with quiet-hours schedule |
-| Local SQLite Storage | WAL mode, 64 MB cache, online backup/restore |
-| Secure Credential Storage | API keys stored via OS keychain, never in React/DB |
-| Single-instance | Second launch focuses existing island |
+AI features and speech transcription require a configured provider and an internet connection. Requests sent to an AI provider leave the device and are handled under that provider's terms. The VS Code extension is optional and requires the user to enable it.
 
----
+## Run Orbit from source
 
-## 🏗 Architecture
+### Requirements
 
-```
-Orbit/
-├── src/                        # React + TypeScript frontend
-│   ├── components/
-│   │   ├── DynamicIsland/      # CollapsedIsland, ExpandedIsland (5 modes)
-│   │   └── Settings/           # Full settings panel (10 tabs)
-│   ├── services/
-│   │   ├── dbService.ts        # Typed Tauri IPC client
-│   │   ├── voiceService.ts     # Web Speech API dictation
-│   │   └── ttsService.ts       # Text-to-speech service
-│   └── types/, utils/
-├── src-tauri/                  # Rust/Tauri backend
-│   ├── src/
-│   │   ├── ai/                 # Multi-provider AI engine (Groq/OpenAI/Gemini)
-│   │   ├── commands/           # Tauri IPC handlers (input-validated)
-│   │   ├── db/                 # Connection, migrations, repository, backup
-│   │   ├── finance/            # Finnhub client, watchlist
-│   │   ├── news/               # RSS fetcher, categorizer, sync engine
-│   │   └── notifications/      # Desktop notification dispatch
-│   ├── Cargo.toml
-│   └── tauri.conf.json
-├── INSTALLATION.md
-├── CONFIGURATION.md
-├── SECURITY.md
-├── BUILD.md
-└── CHANGELOG.md
-```
+- Windows 10 or 11
+- Node.js and npm
+- Rust stable with the MSVC toolchain
+- Microsoft C++ Build Tools and WebView2 Runtime (required by Tauri)
 
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-| Requirement | Minimum |
-|---|---|
-| Windows 10/11 64-bit | Build 1903+ |
-| Microsoft WebView2 Runtime | Evergreen (auto-installed by NSIS installer) |
-| Node.js | 20 LTS |
-| Rust toolchain | 1.77+ (stable) |
-
-### Run in Development
+Install dependencies and start the desktop app:
 
 ```powershell
-# Install dependencies
 npm install
-
-# Start Tauri development server (hot reload)
 npm run tauri dev
 ```
 
-### Build Production Installer
+Create a production build with:
 
 ```powershell
 npm run tauri build
-# Installer: src-tauri/target/release/bundle/nsis/Orbit_0.1.0_x64-setup.exe
 ```
 
----
+For more detail, see [the build guide](docs/BUILD.md). If you are installing a packaged release, see [the installation guide](docs/INSTALLATION.md).
 
-## ⌨ Global Shortcut
+## Using the app
 
-| Action | Shortcut |
-|---|---|
-| Toggle Dynamic Island | **Alt+Space** (configurable in Settings → Shortcuts) |
-| Close / hide island | Click outside or press **Alt+Space** again |
+Orbit opens as a compact panel near the top of the screen. Use **Alt+Space** to toggle the island; you can change the shortcut in Settings. Expand the panel to switch between its news, story, assistant, briefing, finance, and storage views.
 
-## 🎙 Voice Commands
+Set up AI providers, RSS sources, voice, notifications, and finance from Settings. The [configuration guide](docs/CONFIGURATION.md) walks through those options. Voice transcription uses the configured backend provider; text-to-speech uses the available system or installed voices.
 
-Click the pill microphone or Assistant microphone, speak a command, and pause for transcription. Examples:
+The optional VS Code extension can review selected diagnostics when enabled. Its setup and data-sharing behavior are described in [vscode-extension/README.md](vscode-extension/README.md).
 
-- “Open Gemini AI”, “open Instagram”, “open LinkedIn”, or “open Gmail”
-- “Open Chrome” (if Chrome is not installed, Orbit opens its official download page in your default browser)
-- “Search the web for …” or “play … on YouTube” (YouTube opens search results; select a result to start playback)
-- “What time is it?” or “What is the date?”
+## Data and privacy
 
-Orbit only opens sites in its approved allowlist; unrecognized requests are treated as questions, not executed as system commands. The microphone is push-to-talk and does not listen for a wake word.
+Orbit stores application data in SQLite. The current database location is `D:\extra file\database\nexora.db`, with the app data directory used if that location cannot be created. The database contains settings and user data such as articles, briefings, and conversations. Back it up before removing or reinstalling the app if you want to preserve that data.
 
----
+Provider credentials are currently stored in the app's SQLite settings. Voice recordings are sent to the configured transcription provider when transcription runs. AI questions and related context are sent to the configured AI provider. Review the [security notes](docs/SECURITY.md) before using the app with sensitive data.
 
-## 🗄 Database
+## Project layout
 
-- **Location (priority):** `D:\extra file\database\nexora.db`
-- **Fallback:** `%APPDATA%\com.nexora.app\nexora.db`
-- **Engine:** SQLite 3 with WAL journal, 64 MB cache, memory temp store
-- **Backup:** Settings → About & Storage → Backup Database
+```text
+src/                 React and TypeScript frontend
+  components/        Dynamic Island, settings, and reusable UI
+  hooks/             React hooks
+  services/          Frontend service and Tauri bridge code
+  types/             Shared TypeScript types
+src-tauri/           Rust and Tauri backend
+  src/ai/            AI provider clients and application logic
+  src/commands/      Tauri IPC commands
+  src/db/            SQLite connection, migrations, and repository
+  src/news/          Feed fetching, normalization, and synchronization
+  src/finance/       Market data integration
+vscode-extension/    Optional VS Code companion extension
+```
 
----
+## Documentation
 
-## 🔒 Security
+- [Build from source](docs/BUILD.md)
+- [Install and troubleshoot Orbit](docs/INSTALLATION.md)
+- [Configure providers and app features](docs/CONFIGURATION.md)
+- [Security notes](docs/SECURITY.md)
+- [VS Code companion](vscode-extension/README.md)
 
-- API keys stored in OS keychain — never in SQLite, logs, or the React bundle
-- External URLs validated to `http://` / `https://` before navigation
-- IPC commands validate all string inputs (length bounds, character checks)
-- Database verified with `PRAGMA quick_check` on every launch; corrupted files are quarantined automatically
-- Detailed security documentation: [SECURITY.md](SECURITY.md)
+## License
 
----
-
-## 📚 Documentation
-
-| Document | Contents |
-|---|---|
-| [INSTALLATION.md](INSTALLATION.md) | Windows installer guide, first-run setup, troubleshooting |
-| [CONFIGURATION.md](CONFIGURATION.md) | AI providers, finance API, RSS feeds, shortcuts, voice |
-| [SECURITY.md](SECURITY.md) | API key isolation, URL validation, IPC hardening, DB integrity |
-| [BUILD.md](BUILD.md) | Dev environment setup, release build, CI/CD checklist |
-| [VS Code Companion](vscode-extension/README.md) | Install the VS Code extension and enable diagnostics feedback |
-| [CHANGELOG.md](CHANGELOG.md) | Full development history across all 10 stages |
-
----
-
-## 📄 License
-
-Personal / development use. See individual library licenses in `Cargo.toml` and `package.json`.
+No project-level license is currently provided. Check the repository owner’s terms before redistributing Orbit. Third-party dependency licenses are listed by the respective packages.

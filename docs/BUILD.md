@@ -66,9 +66,9 @@ src-tauri\target\release\
   ├── desktop-intelligence-assistant.exe     ← standalone executable
   └── bundle\
       ├── nsis\
-      │   └── Orbit_0.1.0_x64-setup.exe    ← NSIS installer
+      │   └── Orbit_0.1.5_x64-setup.exe    ← NSIS installer
       └── msi\
-          └── Orbit_0.1.0_x64_en-US.msi    ← MSI package
+          └── Orbit_0.1.5_x64_en-US.msi    ← MSI package
 ```
 
 ---
@@ -92,7 +92,7 @@ strip = true        # Strip debug symbols from binary
 
 ```powershell
 npm run build
-# Output: dist/assets/index-*.js (~497 kB JS, ~134 kB CSS)
+# Output: optimized frontend assets in dist/assets/
 ```
 
 ---
@@ -159,5 +159,5 @@ Before releasing:
 - [ ] Test AI provider connection (Groq/OpenAI/Gemini)
 - [ ] Test RSS sync (at least 1 feed)
 - [ ] Test database backup/restore cycle
-- [ ] Code-sign installer (see SECURITY.md)
+- [ ] Code-sign installer (see [SECURITY.md](SECURITY.md))
 
