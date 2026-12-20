@@ -19,7 +19,6 @@ use commands::db_commands::{
     finance_get_quote, finance_get_watchlist_quotes, finance_save_config, finance_save_watchlist,
     notification_get_preferences, notification_save_preferences, notification_send,
 };
-use commands::chrome::{launch_chrome, launch_chrome_profile, launch_chrome_to_url, list_chrome_profiles};
 use commands::system::{
     get_app_status, get_preferences, get_system_info, get_window_geometry, hide_window,
     is_shortcut_registered, load_preferences_internal, ping, position_window_top_center,
@@ -250,10 +249,10 @@ pub fn run() {
             save_preferences,
             take_vscode_diagnostic,
             set_launch_at_startup,
-            launch_chrome,
-            launch_chrome_to_url,
-            list_chrome_profiles,
-            launch_chrome_profile,
+            commands::chrome::launch_chrome,
+            commands::chrome::launch_chrome_to_url,
+            commands::chrome::list_chrome_profiles,
+            commands::chrome::launch_chrome_profile,
             run_desktop_action,
             update_global_shortcut,
             // Database commands (existing & news engine)
