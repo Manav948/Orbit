@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, RefreshCw, X } from "lucide-react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { CollapsedIsland, type VoiceLogEntry } from "./components/DynamicIsland/CollapsedIsland";
-import { ExpandedIsland } from "./components/DynamicIsland/ExpandedIsland";
+import { ExpandedIsland } from "./components/expanded-island";
 import { SettingsPage } from "./components/Settings/SettingsPage";
 import { useDesktopStatus } from "./hooks/useDesktopStatus";
 import { usePreferences } from "./hooks/usePreferences";
