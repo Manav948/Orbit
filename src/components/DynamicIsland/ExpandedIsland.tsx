@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { OrbitLogo } from "../icons";
 import { AnswerContent } from "./AnswerContent";
+import { CandlestickChart } from "./CandlestickChart";
 import { StorageAnalyzer } from "../StorageAnalyzer";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -54,7 +55,6 @@ import {
   type Conversation,
   type ConversationMessage,
   type StockQuote,
-  type StockCandle,
 } from "../../services/dbService";
 import { isTauriEnvironment } from "../../services/tauriBridge";
 import { runApprovedDesktopCommand } from "../../services/desktopVoiceCommands";
@@ -63,6 +63,15 @@ import { voiceService } from "../../services/voiceService";
 import { ttsService } from "../../services/ttsService";
 import type { UserPreferences } from "../../types/desktop";
 import type { AccentThemeConfig } from "../../utils/accentThemes";
+import {
+  formatCurrencyValue,
+  formatIndexValue,
+  formatIndianMarketTime,
+  getImportanceBadge,
+  getIndianMarketStatus,
+  isWithinDateFilter,
+  type DateFilter,
+} from "./marketFormatters";
 
 interface ExpandedIslandProps {
   onCollapse: () => void;
@@ -80,7 +89,6 @@ interface ExpandedIslandProps {
   newsRefreshVersion: number;
   automaticNewsSyncError: string | null;
 }
-
 type IslandViewMode = "home" | "intelligence" | "assistant" | "briefings" | "finance" | "news" | "storage";
 type NewsFilterCategory = "all" | "world" | "business" | "finance" | "technology" | "ai" | "science" | "cybersecurity";
 type NewsRegion = "world" | "india";
@@ -88,129 +96,11 @@ type ExplanationMode = "simple" | "detailed" | "decision";
 type BriefingType = "morning" | "latest" | "overnight" | "technology" | "finance" | "world";
 type BriefingDuration = "short" | "standard" | "detailed";
 type SortMode = "latest" | "importance";
-type DateFilter = "all" | "today" | "24h" | "7d";
 type HomeDetail = "briefing" | "system";
 
 const PAGE_SIZE = 20;
 const VIEW_CACHE_TTL_MS = 2 * 60 * 1000;
 const INDIAN_INDEX_REFRESH_INTERVAL_MS = 30_000;
-const INDIA_TIME_ZONE = "Asia/Kolkata";
-const INDIAN_MARKET_HOLIDAYS: Record<string, string> = {
-  "2026-01-26": "Republic Day",
-  "2026-03-04": "Holi",
-  "2026-03-26": "Ram Navami",
-  "2026-03-31": "Mahavir Jayanti",
-  "2026-04-03": "Good Friday",
-  "2026-04-14": "Dr. B. R. Ambedkar Jayanti",
-  "2026-05-01": "Maharashtra Day",
-  "2026-05-27": "Bakri Id",
-  "2026-06-26": "Muharram",
-  "2026-09-14": "Ganesh Chaturthi",
-  "2026-10-02": "Gandhi Jayanti",
-  "2026-10-20": "Dussehra",
-  "2026-11-10": "Diwali-Balipratipada",
-  "2026-11-24": "Guru Nanak Jayanti",
-  "2026-12-25": "Christmas",
-};
-const RECURRING_INDIAN_MARKET_HOLIDAYS: Record<string, string> = {
-  "01-26": "Republic Day",
-  "05-01": "Maharashtra Day",
-  "08-15": "Independence Day",
-  "10-02": "Gandhi Jayanti",
-  "12-25": "Christmas",
-};
-
-interface IndianMarketStatus {
-  isOpen: boolean;
-  message: string;
-}
-
-function getIndianMarketHolidayName(dateKey: string): string | undefined {
-  const listedHoliday = INDIAN_MARKET_HOLIDAYS[dateKey];
-  if (listedHoliday) return listedHoliday;
-  return RECURRING_INDIAN_MARKET_HOLIDAYS[dateKey.slice(5)];
-}
-
-function getIndianDateParts(date: Date) {
-  return new Map(
-    new Intl.DateTimeFormat("en-IN", {
-      timeZone: INDIA_TIME_ZONE,
-      weekday: "short",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(date)
-      .map(({ type, value }) => [type, value]),
-  );
-}
-
-function getIndianMarketStatus(date = new Date()): IndianMarketStatus {
-  const parts = getIndianDateParts(date);
-  const todayKey = `${parts.get("year")}-${parts.get("month")}-${parts.get("day")}`;
-  const weekday = parts.get("weekday") ?? "";
-  const minutes = Number(parts.get("hour")) * 60 + Number(parts.get("minute"));
-  const holidayName = getIndianMarketHolidayName(todayKey);
-  const isWeekday = weekday !== "Sat" && weekday !== "Sun";
-
-  if (!holidayName && isWeekday && minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30) {
-    return { isOpen: true, message: "Market open · quotes refresh every 30 sec" };
-  }
-
-  let nextSessionOffset = holidayName || !isWeekday || minutes >= 15 * 60 + 30 ? 1 : 0;
-  let nextSession: { key: string; weekday: string } | undefined;
-  while (nextSessionOffset <= 14) {
-    const candidate = new Date(Date.UTC(
-      Number(parts.get("year")),
-      Number(parts.get("month")) - 1,
-      Number(parts.get("day")) + nextSessionOffset,
-    ));
-    const candidateParts = getIndianDateParts(candidate);
-    const candidateKey = `${candidateParts.get("year")}-${candidateParts.get("month")}-${candidateParts.get("day")}`;
-    const candidateWeekday = candidateParts.get("weekday") ?? "";
-    if (
-      candidateWeekday !== "Sat" &&
-      candidateWeekday !== "Sun" &&
-      !getIndianMarketHolidayName(candidateKey)
-    ) {
-      nextSession = { key: candidateKey, weekday: candidateWeekday };
-      break;
-    }
-    nextSessionOffset += 1;
-  }
-
-  let nextSessionLabel = "the next trading day";
-  if (nextSession) {
-    if (nextSessionOffset === 0) {
-      nextSessionLabel = "today";
-    } else if (nextSessionOffset === 1) {
-      nextSessionLabel = "tomorrow";
-    } else {
-      const [year, month, day] = nextSession.key.split("-").map(Number);
-      nextSessionLabel = new Intl.DateTimeFormat("en-IN", {
-        timeZone: INDIA_TIME_ZONE,
-        weekday: "long",
-        month: "short",
-        day: "numeric",
-      }).format(new Date(Date.UTC(year, month - 1, day, 12)));
-    }
-  }
-
-  const nextOpen = `Next session ${nextSessionLabel} at 9:15 AM IST.`;
-  if (holidayName) {
-    return { isOpen: false, message: `Today is ${holidayName}; the market is closed. ${nextOpen}` };
-  }
-  if (!isWeekday) {
-    return { isOpen: false, message: `Market closed today (${weekday === "Sat" ? "Saturday" : "Sunday"}). ${nextOpen}` };
-  }
-  if (minutes < 9 * 60 + 15) {
-    return { isOpen: false, message: `Market opens today at 9:15 AM IST.` };
-  }
-  return { isOpen: false, message: `Market closed for today. ${nextOpen}` };
-}
 
 function renderBriefing(summary: string) {
   const lines = summary
@@ -245,63 +135,6 @@ function getTodayLabel(): string {
     month: "long",
     day: "numeric",
   });
-}
-
-function formatCurrencyValue(value: number, currency: string): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
-function formatIndexValue(value: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
-function formatIndianMarketTime(timestamp: number): string {
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: INDIA_TIME_ZONE,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h12",
-  }).format(timestamp ? new Date(timestamp) : new Date());
-}
-
-function isWithinDateFilter(dateStr: string | null, filter: DateFilter): boolean {
-  if (filter === "all" || !dateStr) return true;
-  const articleDate = new Date(dateStr).getTime();
-  const now = Date.now();
-  if (filter === "today") {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    return articleDate >= startOfDay.getTime();
-  }
-  if (filter === "24h") return now - articleDate <= 86_400_000;
-  if (filter === "7d") return now - articleDate <= 7 * 86_400_000;
-  return true;
-}
-
-function getImportanceBadge(title: string, publisher: string | null | undefined) {
-  const lc = title.toLowerCase();
-  const majorPublishers = ["reuters", "bbc", "ap", "associated press", "bloomberg", "wsj", "ft"];
-  const isBreaking =
-    lc.includes("breaking") ||
-    lc.includes("urgent") ||
-    lc.includes("alert") ||
-    lc.includes("crisis") ||
-    lc.includes("emergency");
-  const isTop = !isBreaking && majorPublishers.some((p) => (publisher || "").toLowerCase().includes(p));
-  if (isBreaking) return { label: "Breaking", cls: "bg-rose-500/15 text-rose-300 border-rose-500/30" };
-  if (isTop) return { label: "Top Source", cls: "bg-sky-400/15 text-sky-300 border-sky-400/30" };
-  return { label: "Dispatch", cls: "bg-white/[0.04] text-neutral-400 border-white/[0.08]" };
 }
 
 export function ExpandedIsland({
@@ -1064,108 +897,6 @@ export function ExpandedIsland({
     (publisherFilter !== "all" ? 1 : 0) +
     (sortMode !== "latest" ? 1 : 0) +
     (dateFilter !== "all" ? 1 : 0);
-
-  const renderCandlestickChart = (candles: StockCandle[], axisCurrency: string | null = "USD") => {
-    if (!candles.length) return null;
-
-    const width = 164;
-    const height = 68;
-    const plotTop = 6;
-    const plotBottom = 47;
-    const left = 5;
-    const plotRight = 126;
-    const plotWidth = plotRight - left;
-    const min = Math.min(...candles.map((candle) => candle.low));
-    const max = Math.max(...candles.map((candle) => candle.high));
-    const range = max - min || Math.max(Math.abs(max) * 0.02, 1);
-    const y = (price: number) => plotBottom - ((price - min) / range) * (plotBottom - plotTop);
-    const step = plotWidth / candles.length;
-    const bodyWidth = Math.min(8, step * 0.48);
-    const gridLines = [plotTop, (plotTop + plotBottom) / 2, plotBottom];
-    const priceLevels = [max, (max + min) / 2, min];
-    const firstDate = new Date(candles[0].timestamp * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const lastDate = new Date(candles[candles.length - 1].timestamp * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const formatAxisPrice = (price: number) => {
-      const compact = price >= 1_000_000
-        ? `${(price / 1_000_000).toFixed(1)}M`
-        : price >= 1000
-        ? `${(price / 1000).toFixed(1)}k`
-        : price.toFixed(price < 1 ? 3 : 2);
-      const symbol = axisCurrency === "INR" ? "₹" : axisCurrency === "USD" ? "$" : "";
-      return `${symbol}${compact}`;
-    };
-
-    return (
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={`OHLC candlestick chart with ${candles.length} trading sessions`}
-        className="shrink-0 overflow-visible"
-      >
-        <title>Daily open, high, low, and close prices</title>
-        {gridLines.map((lineY) => (
-          <line
-            key={lineY}
-            x1={left}
-            y1={lineY}
-            x2={plotRight}
-            y2={lineY}
-            stroke="var(--border)"
-            strokeWidth="0.7"
-            opacity="0.75"
-          />
-        ))}
-        {priceLevels.map((price, index) => (
-          <text
-            key={index}
-            x={plotRight + 5}
-            y={gridLines[index] + 2.5}
-            fontSize="7"
-            fill="var(--muted-foreground)"
-          >
-            {formatAxisPrice(price)}
-          </text>
-        ))}
-        {candles.map((candle, index) => {
-          const centerX = left + step * (index + 0.5);
-          const openY = y(candle.open);
-          const closeY = y(candle.close);
-          const rising = candle.close > candle.open;
-          const falling = candle.close < candle.open;
-          const color = rising ? "var(--market-up)" : falling ? "var(--market-down)" : "var(--muted-foreground)";
-          const bodyTop = Math.min(openY, closeY);
-          const bodyHeight = Math.max(1.5, Math.abs(openY - closeY));
-
-          return (
-            <g key={candle.timestamp} aria-label={`Open ${candle.open}, high ${candle.high}, low ${candle.low}, close ${candle.close}`}>
-              <line
-                x1={centerX}
-                y1={y(candle.high)}
-                x2={centerX}
-                y2={y(candle.low)}
-                stroke={color}
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-              <rect
-                x={centerX - bodyWidth / 2}
-                y={bodyTop}
-                width={bodyWidth}
-                height={bodyHeight}
-                fill={color}
-                rx="0.6"
-              />
-              <title>{`${new Date(candle.timestamp * 1000).toLocaleDateString()}: O ${candle.open}, H ${candle.high}, L ${candle.low}, C ${candle.close}`}</title>
-            </g>
-          );
-        })}
-        <text x={left} y="62" fontSize="7" fill="var(--muted-foreground)">{firstDate}</text>
-        <text x={plotRight} y="62" fontSize="7" fill="var(--muted-foreground)" textAnchor="end">{lastDate}</text>
-      </svg>
-    );
-  };
 
   return (
     <Card
@@ -2310,7 +2041,7 @@ export function ExpandedIsland({
                               </div>
                             </div>
                             <div className="hidden sm:block shrink-0">
-                              {renderCandlestickChart(index.candles, null)}
+                              <CandlestickChart candles={index.candles} axisCurrency={null} />
                             </div>
                           </div>
                           <div className="flex items-center justify-between gap-1 border-t border-white/[0.06] mt-1.5 pt-1.5 text-[8px] text-neutral-500">
@@ -2404,7 +2135,7 @@ export function ExpandedIsland({
                           </div>
 
                           <div className="hidden sm:block shrink-0">
-                            {renderCandlestickChart(displayedQuote.candles, displayCurrency)}
+                            <CandlestickChart candles={displayedQuote.candles} axisCurrency={displayCurrency} />
                           </div>
 
                           <div className="text-right shrink-0">

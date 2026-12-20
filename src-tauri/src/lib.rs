@@ -19,10 +19,10 @@ use commands::db_commands::{
     finance_get_quote, finance_get_watchlist_quotes, finance_save_config, finance_save_watchlist,
     notification_get_preferences, notification_save_preferences, notification_send,
 };
+use commands::chrome::{launch_chrome, launch_chrome_profile, launch_chrome_to_url, list_chrome_profiles};
 use commands::system::{
     get_app_status, get_preferences, get_system_info, get_window_geometry, hide_window,
     is_shortcut_registered, load_preferences_internal, ping, position_window_top_center,
-    launch_chrome, launch_chrome_profile, launch_chrome_to_url, list_chrome_profiles,
     register_shortcut,
     save_preferences, set_island_geometry,
     run_desktop_action, set_launch_at_startup, show_window, system_get_process_metrics,
